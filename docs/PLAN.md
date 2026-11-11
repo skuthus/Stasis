@@ -1,0 +1,147 @@
+# Stasis plan
+
+Turn a spare iPhone into a dumb phone that stays that way.
+
+## Principles
+
+- **A dumb phone is a reward, not a punishment.** Apps are kept or gone. No earned apps, unlock windows, streaks, caps, or usage stats. Copy talks about what you keep and what you get back, never about what's withheld.
+- **Self-serve, not a service.** Everything runs on the user's own Mac and phone. No server we operate. Requiring a Mac is accepted.
+- **The profile is the floor.** Supervision plus configuration profiles do the real lockdown. Anything an app does on the phone is optional polish on top.
+- **Feel native.** Use iOS's own surfaces (lock screen, Settings, home screen) so Stasis feels like part of the phone.
+
+## What gets built
+
+### 1. StasisKit (Swift package)
+
+- **Config model:** the user's choices as a `.stasis` JSON file (kept apps, home screen layout, web level, switches, bundle it started from).
+- **Profile generator:** config to `.mobileconfig`. Two profiles:
+  - **Stasis · Core** (not removable on-device): app allowlist or blocklist, fixed home screen layout, App Store, App Clips off, notifications, lock screen footnote, Siri/Spotlight web results, other switches.
+  - **Stasis · Web** (removable only with the emergency code): Safari on/off, web content filter.
+  - Plus a **setup profile** (App Store still open) used during installation.
+- **App catalog:** curated built-in app bundle IDs; App Store search via the iTunes Search API (name, icon, bundle ID); per-app sign-in domain groups (Google, Microsoft, Apple, Okta, ...).
+- **Bundles:** curated starting configs shipped as JSON.
+- **Device control:** thin wrapper over Configurator's `cfgutil`.
+- Unit tests against known-good profiles.
+
+### 2. `stasis` CLI
+
+`stasis build my.stasis`, `stasis apply`, and so on. Lets us dogfood on a real phone before any UI. Stays useful for power users and debugging.
+
+### 3. Stasis for Mac (the product)
+
+- **Preflight:** Configurator and Automation Tools installed, phone connected and trusted, erase warning. Find My: either turn it off just before the erase, or be ready to unlock on the phone with its passcode or Apple ID when Prepare pauses at Activation Lock. **Find My stays on afterwards**: the setup checklist includes signing in and confirming Find My is on.
+- **Bundles:** pick a starting point, then edit freely.
+- **Picker:** built-in apps as toggles, App Store search. Kept or gone.
+- **Home screen arranger:** drag-and-drop grid and Dock, with a live preview using real icons. Every kept app must be placed (iOS appends unplaced apps to the end). Dock-only option = empty page one + a folder on page two.
+- **Web section:** level picker and emergency access setting (below).
+- **Personal touches:** device name, lock screen footnote, supervising organization name, optional wallpaper from a Stasis set. Wallpaper is never locked; the user can always change it on the phone.
+- **Setup wizard:** supervise (skipping Setup Assistant panes), install setup profile, install-apps checklist, guided steps, lock. Locking should feel like a small ceremony, not a progress bar.
+- **Printed card:** emergency access code, kept apps, setup date.
+- **Return visits:** edit and re-lock; detect a removed Web profile and re-lock with a new code; Release restores the full phone.
+- **Supervision identity:** Stasis owns it (Keychain) and passes it to `cfgutil` as DER cert + PKCS#1 DER key; without it, installs need taps on the phone. Ideally Stasis generates it and supervises via `cfgutil prepare`, skipping Configurator's GUI (to test). Backup prompted hard: losing it means only a full erase can change the phone.
+- **Leftovers screen:** honestly explain the dead ends iOS won't let us remove (share sheet Mail/Books, Today View widgets), with a guided step to clear Today View.
+- Distributed as a Developer ID signed, notarized DMG (Mac App Store is out: sandboxed apps can't run `cfgutil`).
+
+### 4. Stasis for iPhone (optional, undefined)
+
+Nothing in v1 depends on it. Maybe a minimal front end later.
+
+### 5. Docs and site
+
+Requirements (Mac, spare iPhone, cable, Configurator), setup walkthrough, FAQ, recovery (lost Mac or identity means a recovery-mode erase; Activation Lock).
+
+## Bundles
+
+| Bundle | Mode | Contents |
+|---|---|---|
+| **Most Minimal** | Keep only | Phone, Messages, Clock. Web off, no lock screen widgets. |
+| **Essentials** | Keep only | Most Minimal + Maps, Camera, Photos, Calendar, Notes, Weather, Music, Calculator, Wallet, Find My. |
+| **Productivity** | Keep only | Essentials + Mail, Reminders, Files, Allowed sites web. Room for picks like Todoist or Envy. |
+| **No Social Media** | Remove these | Blocks major social apps and their websites; App Store locked. |
+
+- **Keep only** uses the app allowlist. **Remove these** uses the app blocklist plus the web filter, and locks the App Store so new apps can't slip in.
+- Bundles set apps, web level, and switches. Updated with app releases, never fetched from a server.
+- Later: stackable add-on packs (Travel, Audio).
+
+## Web
+
+| Level | Safari | Web filter |
+|---|---|---|
+| **Off** | Off | Allowlist of only the sign-in domains kept apps need |
+| **Allowed sites** | On | Allowlist of the user's sites + sign-in domains |
+| **Filtered** | On | Blocklist (social, adult, user's own) |
+| **Open** | On | Adult filter only, or none |
+
+- Always: App Clips off; Shortcuts and third-party browsers out unless explicitly added.
+- The built-in web filter (not the Safari switch) is what covers in-app browsers.
+- Optional **network filter:** user's own NextDNS or Cloudflare config, installed as managed encrypted DNS that can't be turned off. Covers native app traffic the web filter misses.
+- Allowed sites can appear on the home screen as full-screen Web Clips with custom icons.
+- Later, maybe: on-device NEFilter content filter.
+
+### Emergency access
+
+| Setting | How | Re-lock |
+|---|---|---|
+| **None** | Back at the Mac | Mac |
+| **Emergency card** (default for Off and Allowed sites) | Remove Stasis · Web in Settings with the code printed on the card | Mac re-locks and generates a new code |
+
+Emergency SOS and emergency calls always work regardless; the setup screen says so.
+
+## Native touches
+
+**Set by profile or Configurator:** lock screen footnote, supervising organization name, well-named profiles with plain descriptions, skipped Setup Assistant panes, Stasis wallpapers, device name, no badges except Phone and Messages, Dock-only layout, Web Clips.
+
+**Guided steps (iOS doesn't allow profiles to set these):** tinted gray icons, triple-click grayscale shortcut, simple lock screen clock with no widgets, optional Stasis Focus.
+
+**Left out on purpose:** usage stats, streaks, "time saved" counters.
+
+## Milestones
+
+| | Milestone | Done when |
+|---|---|---|
+| **M0** | Spike on the spare iPhone ✅ (2026-11-10, iOS 27.2.1; see `spike/m0/FINDINGS.md`) | We know what handwritten profiles really do on current iOS |
+| **M1** | StasisKit + CLI | `stasis apply` locks the phone from a JSON file |
+| **M2** | Mac app MVP | Pick, arrange, supervise, lock without the terminal |
+| **M3** | Polish | Bundles, personal touches, card, edit/re-lock, release, identity backup, docs |
+| **M4** | Public release | Notarized DMG, site |
+| **M5** | Companion app (maybe) | Only if a clear v1.x reason appears |
+
+## M0 checklist
+
+**Apps**
+- [ ] Allowlist hides apps everywhere: home screen, App Library, Spotlight, Siri suggestions, share sheets
+- [ ] Blocklist does the same
+- [ ] What can't be removed (Settings, Phone, Control Center, lock screen Camera, widgets)
+- [ ] Fixed home screen layout honored exactly; behavior for apps left off the layout
+- [ ] Dock-only layout leaves pages truly empty
+
+**Device control**
+- [ ] `cfgutil` installs profiles silently on a supervised phone
+- [ ] Whether `cfgutil` can supervise, or the Configurator GUI is required
+- [ ] Phone-side experience after erase, including the supervised notice
+- [ ] Skipping Setup Assistant panes
+
+**Web**
+- [ ] Web filter covers WKWebView, SFSafariViewController, ASWebAuthenticationSession
+- [ ] Tapping a link in Messages with Safari off
+- [ ] Allowlist mode and subresources (images, scripts from other domains)
+- [ ] Full-screen Web Clips with Safari off
+- [ ] Removal password works on a supervised phone's restrictions profile
+- [ ] Removing Stasis · Web restores Safari immediately, no restart
+- [ ] Safari in Core allowlist + Safari off in Web profile: "off" wins cleanly
+
+**Native touches**
+- [ ] Lock screen footnote
+- [ ] Wallpaper via Configurator
+- [ ] Badges removed via notification settings
+- [ ] Tinted icons survive the fixed layout
+
+## Open questions
+
+- **iOS 27 deprecated `allowListedAppBundleIDs` and `blockedAppBundleIDs`** in favor of the declarative "App settings" configuration, which is delivered by an MDM server. They still work today. When Apple removes them, the options are: a tiny MDM that runs locally on the user's Mac only during setup, if declarations can be delivered that way; or whatever Configurator gains by then. Watch every iOS beta.
+- Siri restriction (`allowAssistant`) was deprecated in 26.4 and moved to declarative configurations; same concern.
+
+- EU alternative browser engines and the built-in web filter.
+- Sign-in domain groups may be unnecessary: Google sign-in windows skip the web filter but can't browse elsewhere. Recheck with Microsoft and banking apps before building the groups.
+- Remaining M0 gaps: App Clips, WKWebView with a blocked domain, widget gallery, tinted icons, third-party badges.
+- Region availability of App Store apps in bundles.
