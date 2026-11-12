@@ -126,3 +126,25 @@ public struct Touches: Codable, Equatable, Sendable {
         quietBadges = try c.decodeIfPresent(Bool.self, forKey: .quietBadges) ?? true
     }
 }
+
+extension StasisConfig {
+    static let appStorePages = "https://apps.apple.com/"
+
+    /// The config while App Store apps are installed on a locked phone: the App Store is allowed, and
+    /// Safari can open App Store pages, because the "Get" shortcuts hand their link to Safari first.
+    /// Everything else stays as configured; applying the real config closes it all again.
+    public func openedForInstalls() -> StasisConfig {
+        var config = self
+        if config.mode == .keep, !config.apps.contains(Catalog.appStore) { config.apps.append(Catalog.appStore) }
+        switch config.web.level {
+        case .off, .allowedSites:
+            config.web.level = .allowedSites
+            if !config.web.sites.contains(Self.appStorePages) { config.web.sites.append(Self.appStorePages) }
+        case .filtered:
+            config.web.blocked.removeAll { $0.contains("apps.apple.com") }
+        case .open:
+            break
+        }
+        return config
+    }
+}

@@ -76,6 +76,43 @@ public enum ProfileBuilder {
             warnings: warnings)
     }
 
+    // MARK: Setup
+
+    public static let setupID = "\(prefix).setup"
+
+    public struct SetupApp: Sendable, Equatable {
+        public let bundleID: String
+        public let name: String
+        public let storeID: Int
+        public let icon: Data?
+
+        public init(bundleID: String, name: String, storeID: Int, icon: Data?) {
+            self.bundleID = bundleID
+            self.name = name
+            self.storeID = storeID
+            self.icon = icon
+        }
+    }
+
+    /// Temporary home screen icons, one per app to install, each opening that app's App Store page:
+    /// one tap there and it's installed. Locking removes the profile with every other non-config one.
+    public static func setupProfile(_ apps: [SetupApp]) -> Profile {
+        let clips = apps.map { app in
+            var keys: [String: Any] = [
+                "URL": "https://apps.apple.com/app/id\(app.storeID)",
+                "Label": "Get \(app.name)",
+                "IsRemovable": true,
+                "Precomposed": true,
+            ]
+            if let icon = app.icon { keys["Icon"] = icon }
+            return payload("com.apple.webClip.managed", "Get \(app.bundleID)", keys)
+        }
+        return profile(
+            setupID, "Stasis · Setup",
+            "Shortcuts to the App Store for the apps you chose. Gone once the phone is locked.",
+            clips, removable: true)
+    }
+
     // MARK: Restrictions
 
     static func restrictions(_ config: StasisConfig) -> [String: Any] {
@@ -109,9 +146,27 @@ public enum ProfileBuilder {
 
     // MARK: Home screen
 
-    enum Icon: Equatable {
+    public enum Icon: Equatable, Sendable, Hashable {
         case app(String)
         case folder(String, [String])
+    }
+
+    public struct Layout: Equatable, Sendable {
+        public let dock: [Icon]
+        public let pages: [[Icon]]
+    }
+
+    /// The home screen a config produces, exactly as the phone will show it. Nil in remove mode.
+    public static func layout(for config: StasisConfig) -> Layout? {
+        var warnings: [String] = []
+        return homeScreenLayout(config, warnings: &warnings).map { Layout(dock: $0.dock, pages: $0.pages) }
+    }
+
+    /// Apps the phone will show (kept apps, Settings, and Safari unless the web is off).
+    public static func visibleApps(for config: StasisConfig) -> [String] {
+        var visible = allowlist(config)
+        if config.web.level == .off { visible.removeAll { $0 == Catalog.safari } }
+        return visible
     }
 
     /// iOS appends any allowed app missing from the layout, so every visible app gets placed here.
@@ -122,8 +177,7 @@ public enum ProfileBuilder {
             }
             return nil
         }
-        var visible = allowlist(config)
-        if config.web.level == .off { visible.removeAll { $0 == Catalog.safari } }
+        let visible = visibleApps(for: config)
         let isVisible = Set(visible)
 
         let requested = config.homeScreen ?? HomeScreen(dock: Array(visible.prefix(4)))

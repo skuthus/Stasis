@@ -6,7 +6,27 @@ import StasisKit
 struct Stasis: ParsableCommand {
     static let configuration = CommandConfiguration(
         abstract: "Turn a spare iPhone into a dumb phone that stays that way.",
-        subcommands: [Bundles.self, Init.self, Build.self, Apply.self, Status.self, Release.self])
+        subcommands: [Bundles.self, Init.self, Build.self, Apply.self, Status.self, Release.self, CreateIdentity.self])
+}
+
+extension Stasis {
+    struct CreateIdentity: ParsableCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "identity", abstract: "Create the supervision identity (never replaces an existing one).")
+
+        @Option(help: "Folder for the identity files.")
+        var directory = Identity.directory.path
+
+        func run() throws {
+            let folder = URL(filePath: directory, directoryHint: .isDirectory)
+            let identity = Identity(
+                certificate: folder.appending(path: "stasis.cert.der"),
+                privateKey: folder.appending(path: "stasis.key.der"))
+            try identity.generate()
+            print("Created \(identity.certificate.path) and \(identity.privateKey.path).")
+            print("Back these up. Without them, changing a supervised phone means erasing it.")
+        }
+    }
 }
 
 // MARK: - Bundles
@@ -90,34 +110,12 @@ extension Stasis {
             guard identity.exists else {
                 throw ValidationError("No supervision identity in \(Identity.directory.path).")
             }
-            let cfgutil = Cfgutil(identity: identity)
-            let device = try cfgutil.device()
-            guard device.isSupervised else {
-                throw ValidationError("\(device.name) isn't supervised. Stasis needs a supervised iPhone.")
-            }
-
-            let result = ProfileBuilder.build(config)
-            let folder = FileManager.default.temporaryDirectory.appending(path: "stasis-\(UUID().uuidString)")
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            defer { try? FileManager.default.removeItem(at: folder) }
-            let urls = try result.profiles.map { profile in
-                let url = folder.appending(path: profile.filename)
-                try profile.data().write(to: url)
-                return url
-            }
-
-            let wanted = Set(result.profiles.map(\.identifier))
-            let stale = device.profiles.map(\.identifier).filter {
-                $0.hasPrefix(ProfileBuilder.prefix + ".") && !wanted.contains($0)
-            }
-            try cfgutil.remove(stale)
-            try cfgutil.install(urls)
-
-            print("Applied \(config.name) to \(device.name) (iOS \(device.osVersion)).")
-            for profile in result.profiles { print("  installed \(profile.displayName)") }
-            for id in stale { print("  removed \(id)") }
-            summarize(result)
-            if let code = result.emergencyCode {
+            let result = try Applier.apply(config, with: Cfgutil(identity: identity))
+            print("Applied \(config.name) to \(result.device.name) (iOS \(result.device.osVersion)).")
+            for name in result.installed { print("  installed \(name)") }
+            for id in result.removed { print("  removed \(id)") }
+            summarize(result.build)
+            if let code = result.build.emergencyCode {
                 let file = Identity.directory.appending(path: "emergency-code.txt")
                 try (code + "\n").write(to: file, atomically: true, encoding: .utf8)
                 try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
@@ -147,10 +145,10 @@ extension Stasis {
         static let configuration = CommandConfiguration(abstract: "Show the connected iPhone and its Stasis profiles.")
 
         func run() throws {
-            let device = try Cfgutil().device()
+            let device = try Cfgutil().requireDevice()
             let supervision = device.isSupervised ? "supervised by \(device.organization ?? "unknown")" : "not supervised"
             print("\(device.name) · iOS \(device.osVersion) · \(supervision)")
-            let ours = device.profiles.filter { $0.identifier.hasPrefix(ProfileBuilder.prefix + ".") }
+            let ours = device.stasisProfiles
             if ours.isEmpty { print("No Stasis profiles installed.") }
             for profile in ours { print("  \(profile.name) (\(profile.identifier))") }
         }
@@ -160,9 +158,7 @@ extension Stasis {
         static let configuration = CommandConfiguration(abstract: "Remove every Stasis profile, restoring the full phone.")
 
         func run() throws {
-            let cfgutil = Cfgutil(identity: Identity.standard)
-            let ids = try cfgutil.device().profiles.map(\.identifier).filter { $0.hasPrefix(ProfileBuilder.prefix + ".") }
-            try cfgutil.remove(ids)
+            let ids = try Applier.release(with: Cfgutil(identity: Identity.standard))
             print(ids.isEmpty ? "Nothing to remove." : "Removed \(ids.count) Stasis profile(s). The phone is back to normal.")
         }
     }

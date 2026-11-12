@@ -7,11 +7,21 @@ public enum Bundles {
         public let config: StasisConfig
     }
 
+    /// Inside an .app the resource bundle sits in Contents/Resources, where `Bundle.module` doesn't look.
+    static let resources: Bundle = {
+        let name = "Stasis_StasisKit.bundle"
+        for base in [Bundle.main.resourceURL, Bundle.main.bundleURL] {
+            if let url = base?.appending(path: name), FileManager.default.fileExists(atPath: url.path),
+               let bundle = Bundle(url: url) { return bundle }
+        }
+        return Bundle.module
+    }()
+
     static let order = ["most-minimal", "essentials", "productivity", "no-social-media"]
 
     public static func all() throws -> [Entry] {
         try order.compactMap { id in
-            try Bundle.module.url(forResource: id, withExtension: "stasis", subdirectory: "Bundles")
+            try resources.url(forResource: id, withExtension: "stasis", subdirectory: "Bundles")
                 .map { Entry(id: id, config: try StasisConfig.load(from: $0)) }
         }
     }

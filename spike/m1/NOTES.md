@@ -37,3 +37,11 @@ cfgutil -C stasis.cert.der -K stasis.key.der prepare \
 - `stasis apply spike/m1/dev.stasis` (Essentials + footnote + web off with Wikipedia + emergency access) installed Stasis · Core and Stasis · Web in one go. The phone's `get-icon-layout` matched the CLI's printed home screen exactly, Settings included and Safari left off.
 - Profile identifiers are stable (`app.stasis.core`, `app.stasis.web`), so applying again replaces them; any other `app.stasis.*` profile (old M0 ones, or Web after switching to the open level) gets removed.
 - Confirmed on the phone: the home screen matches, and the emergency code from `stasis apply` removes Stasis · Web on the phone.
+
+## M2 setup-flow test (2026-11-12)
+
+- **The identity StasisKit generates (swift-certificates) supervises a phone.** Created by the Mac app at 09:07, used by `prepare` at 09:16.
+- **`prepare --forbid-pairing` refuses this Mac too until it pairs with the identity.** Plain queries fail with "Pairing is prohibited by a policy on the device." `cfgutil -C <cert> -K <key> pair` does the supervised pairing; after that, plain queries work from this Mac again. Without the identity, pairing stays refused, so other computers really are locked out.
+- Stasis now pairs right after `prepare`, and the app re-pairs automatically whenever a query reports pairing prohibited.
+- **Web Clip payload type is `com.apple.webClip.managed`**, not `com.apple.webClip`. With the wrong type, iOS installs the profile and silently ignores the payload: no icon anywhere, even with nothing else restricting the phone. Lost a few test rounds ruling out the allowlist, the fixed layout, and Safari being off before checking Apple's schema. Lesson: check payload types against apple/device-management first.
+- Link style: `https://apps.apple.com/app/id…` opens the App Store directly from a Web Clip; `itms-apps://` doesn't.

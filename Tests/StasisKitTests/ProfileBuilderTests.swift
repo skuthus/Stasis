@@ -162,3 +162,53 @@ func ids(_ items: Any?) -> [String] {
         #expect(try JSONDecoder().decode(StasisConfig.self, from: config.encoded()) == config)
     }
 }
+
+@Suite struct SetupShortcuts {
+    @Test func oneAppStoreIconPerApp() {
+        let profile = ProfileBuilder.setupProfile([
+            .init(bundleID: "org.wikimedia.wikipedia", name: "Wikipedia", storeID: 324715238, icon: Data([1, 2, 3])),
+            .init(bundleID: "com.google.Gmail", name: "Gmail", storeID: 422689480, icon: nil),
+        ])
+        #expect(profile.identifier == ProfileBuilder.setupID)
+        #expect(profile.contents["PayloadRemovalDisallowed"] as? Bool == false)
+        let clips = payloads(profile)
+        #expect(clips.allSatisfy { $0["PayloadType"] as? String == "com.apple.webClip.managed" })
+        #expect(clips.map { $0["Label"] as? String } == ["Get Wikipedia", "Get Gmail"])
+        #expect(clips[0]["URL"] as? String == "https://apps.apple.com/app/id324715238")
+        #expect(clips[0]["Icon"] as? Data == Data([1, 2, 3]))
+        #expect(clips[1]["Icon"] == nil)
+        #expect(Set(clips.map { $0["PayloadIdentifier"] as! String }).count == 2)
+    }
+
+    @Test func applyTreatsSetupAsStale() {
+        // Applier removes every app.stasis.* profile not in the build, so locking clears the shortcuts.
+        let wanted = Set(ProfileBuilder.build(StasisConfig(name: "t", mode: .keep, apps: [phone])).profiles.map(\.identifier))
+        #expect(!wanted.contains(ProfileBuilder.setupID))
+        #expect(ProfileBuilder.setupID.hasPrefix(ProfileBuilder.prefix + "."))
+    }
+}
+
+@Suite struct InstallWindow {
+    @Test func webOffOpensSafariToAppStorePagesOnly() {
+        let config = StasisConfig(name: "t", mode: .keep, apps: [phone], web: Web(level: .off)).openedForInstalls()
+        #expect(config.apps.contains(Catalog.appStore))
+        #expect(config.web.level == .allowedSites)
+        #expect(config.web.sites == ["https://apps.apple.com/"])
+        let core = ProfileBuilder.build(config).profiles[0]
+        #expect(payload(core, "com.apple.applicationaccess")!["allowAppInstallation"] == nil)
+    }
+
+    @Test func allowedSitesKeepTheirSites() {
+        let config = StasisConfig(
+            name: "t", mode: .keep, apps: [phone], web: Web(level: .allowedSites, sites: ["https://bank.example/"])
+        ).openedForInstalls()
+        #expect(config.web.sites == ["https://bank.example/", "https://apps.apple.com/"])
+    }
+
+    @Test func filteredAndOpenStayPut() {
+        let filtered = StasisConfig(name: "t", mode: .keep, apps: [phone], web: Web(level: .filtered, blocked: ["x.com", "apps.apple.com"]))
+        #expect(filtered.openedForInstalls().web.blocked == ["x.com"])
+        let open = StasisConfig(name: "t", mode: .keep, apps: [phone], web: Web(level: .open))
+        #expect(open.openedForInstalls().web == open.web)
+    }
+}
