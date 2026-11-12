@@ -101,8 +101,8 @@ Emergency SOS and emergency calls always work regardless; the setup screen says 
 |---|---|---|
 | **M0** | Spike on the spare iPhone ✅ (2026-11-10, iOS 27.2.1; see `spike/m0/FINDINGS.md`) | We know what handwritten profiles really do on current iOS |
 | **M1** | StasisKit + CLI ✅ (2026-11-12; see `spike/m1/NOTES.md`) | `stasis apply` locks the phone from a JSON file |
-| **M2** | Mac app MVP | Pick, arrange, supervise, lock without the terminal |
-| **M3** | Polish | Bundles, personal touches, card, edit/re-lock, release, identity backup, docs |
+| **M2** | Mac app MVP ✅ (2026-11-12; app in `Sources/StasisMac`, build with `Scripts/build-app.sh`) | Pick, arrange, supervise, lock without the terminal |
+| **M3** | Polish | Bundles ✅, personal touches ✅, edit/re-lock ✅, release ✅, card, identity backup, docs |
 | **M4** | Public release | Notarized DMG, site |
 | **M5** | Companion app (maybe) | Only if a clear v1.x reason appears |
 
