@@ -1,2 +1,4 @@
 build/
 *.xcodeproj
+# iCloud Drive conflict copies
+* 2.*
