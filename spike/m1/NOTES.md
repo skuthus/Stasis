@@ -1,0 +1,39 @@
+# M1 notes
+
+iPhone 16e, iOS 27.2.1, cfgutil 2.21. Started 2026-11-12.
+
+## Supervising without Configurator's GUI
+
+Works end to end with a Stasis-generated identity:
+
+```
+# identity: self-signed RSA 2048, SHA-256, 20 years,
+# keyUsage=critical,digitalSignature,keyEncipherment
+# extendedKeyUsage=critical,codeSigning   (mirrors Configurator's)
+# key exported as traditional PKCS#1 DER
+
+cfgutil -C old.cert.der -K old.key.der erase          # only if already supervised
+cfgutil activate                                       # quick; Prepare silently stalled without this
+cfgutil -C stasis.cert.der -K stasis.key.der prepare \
+  --supervised --name Stasis --host-cert stasis.cert.der \
+  --skip-all --language en --locale en_US
+```
+
+- Running `prepare` straight after `erase` sat silently for several minutes with the phone `Unactivated`. Running `activate` first (about 10 seconds), then `prepare`, finished in seconds. Stasis should always activate explicitly before preparing.
+- No Activation Lock pause this time, even though the phone had been signed in to an Apple ID. (Possibly because the erase came from the supervising host. Unverified.)
+- After this, the phone trusts only the new identity for installs: the old Configurator identity gets "this device requires a supervision identity".
+
+## Removal doesn't check the identity
+
+- `cfgutil remove-profile` works **with no identity at all**, from any Mac the phone has paired with.
+- That includes a `PayloadRemovalDisallowed` profile (Core Lock).
+- So on-device protection is real, but any trusted computer can undo everything. The lever is pairing: `prepare --forbid-pairing` lets the phone pair only with the supervising host.
+- **Stasis default: forbid pairing with other computers.** The user's own Stasis Mac can always undo things, which is intended. Trade-off to explain: no Finder backups or syncing with other Macs.
+- To test: does `--forbid-pairing` block a second Mac, and does this Mac's existing pairing survive?
+
+## StasisKit + CLI
+
+- `cfgutil get` exits non-zero even on success; the wrapper trusts the JSON output instead of the exit status.
+- `stasis apply spike/m1/dev.stasis` (Essentials + footnote + web off with Wikipedia + emergency access) installed Stasis · Core and Stasis · Web in one go. The phone's `get-icon-layout` matched the CLI's printed home screen exactly, Settings included and Safari left off.
+- Profile identifiers are stable (`app.stasis.core`, `app.stasis.web`), so applying again replaces them; any other `app.stasis.*` profile (old M0 ones, or Web after switching to the open level) gets removed.
+- Confirmed on the phone: the home screen matches, and the emergency code from `stasis apply` removes Stasis · Web on the phone.

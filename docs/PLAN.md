@@ -38,7 +38,7 @@ Turn a spare iPhone into a dumb phone that stays that way.
 - **Setup wizard:** supervise (skipping Setup Assistant panes), install setup profile, install-apps checklist, guided steps, lock. Locking should feel like a small ceremony, not a progress bar.
 - **Printed card:** emergency access code, kept apps, setup date.
 - **Return visits:** edit and re-lock; detect a removed Web profile and re-lock with a new code; Release restores the full phone.
-- **Supervision identity:** Stasis owns it (Keychain) and passes it to `cfgutil` as DER cert + PKCS#1 DER key; without it, installs need taps on the phone. Ideally Stasis generates it and supervises via `cfgutil prepare`, skipping Configurator's GUI (to test). Backup prompted hard: losing it means only a full erase can change the phone.
+- **Supervision identity:** Stasis generates it and owns it (Keychain), passing it to `cfgutil` as DER cert + PKCS#1 DER key. Supervising is `cfgutil activate` then `cfgutil prepare --supervised --skip-all`, no Configurator GUI (proven in M1). Default `--forbid-pairing`: profile removal needs no identity, only a trusted pairing. Backup prompted hard: losing it means only a full erase can change the phone.
 - **Leftovers screen:** honestly explain the dead ends iOS won't let us remove (share sheet Mail/Books, Today View widgets), with a guided step to clear Today View.
 - Distributed as a Developer ID signed, notarized DMG (Mac App Store is out: sandboxed apps can't run `cfgutil`).
 
@@ -100,7 +100,7 @@ Emergency SOS and emergency calls always work regardless; the setup screen says 
 | | Milestone | Done when |
 |---|---|---|
 | **M0** | Spike on the spare iPhone ✅ (2026-11-10, iOS 27.2.1; see `spike/m0/FINDINGS.md`) | We know what handwritten profiles really do on current iOS |
-| **M1** | StasisKit + CLI | `stasis apply` locks the phone from a JSON file |
+| **M1** | StasisKit + CLI ✅ (2026-11-12; see `spike/m1/NOTES.md`) | `stasis apply` locks the phone from a JSON file |
 | **M2** | Mac app MVP | Pick, arrange, supervise, lock without the terminal |
 | **M3** | Polish | Bundles, personal touches, card, edit/re-lock, release, identity backup, docs |
 | **M4** | Public release | Notarized DMG, site |

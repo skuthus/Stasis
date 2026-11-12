@@ -1,0 +1,17 @@
+{
+  "name": "No Social Media",
+  "mode": "remove",
+  "apps": [
+    "com.burbn.instagram", "com.atebits.Tweetie2", "com.facebook.Facebook", "com.facebook.Messenger",
+    "com.zhiliaoapp.musically", "com.toyopagroup.picaboo", "com.reddit.Reddit", "com.burbn.barcelona",
+    "pinterest", "com.linkedin.LinkedIn", "com.google.ios.youtube", "xyz.blueskyweb.app"
+  ],
+  "web": {
+    "level": "filtered",
+    "blocked": [
+      "instagram.com", "x.com", "twitter.com", "facebook.com", "messenger.com", "tiktok.com",
+      "snapchat.com", "reddit.com", "threads.net", "threads.com", "pinterest.com", "linkedin.com",
+      "youtube.com", "bsky.app"
+    ]
+  }
+}

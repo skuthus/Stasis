@@ -1,0 +1,239 @@
+import Foundation
+
+/// A generated configuration profile, ready to write as `.mobileconfig`.
+public struct Profile {
+    public let identifier: String
+    public let displayName: String
+    public let contents: [String: Any]
+
+    public var filename: String { "\(identifier).mobileconfig" }
+
+    public func data() throws -> Data {
+        try PropertyListSerialization.data(fromPropertyList: contents, format: .xml, options: 0)
+    }
+}
+
+public struct BuildResult {
+    public let profiles: [Profile]
+    /// Code that removes the Web profile on the phone. Nil when there's no removable Web profile.
+    public let emergencyCode: String?
+    /// The home screen as it will appear: Dock, then pages (folders as "Folder:Name").
+    public let layout: (dock: [String], pages: [[String]])?
+    public let warnings: [String]
+}
+
+public enum ProfileBuilder {
+    public static let prefix = "app.stasis"
+    public static let coreID = "\(prefix).core"
+    public static let webID = "\(prefix).web"
+
+    public static func build(_ config: StasisConfig, emergencyCode: String? = nil) -> BuildResult {
+        var warnings: [String] = []
+        let layout = homeScreenLayout(config, warnings: &warnings)
+
+        var core: [[String: Any]] = [restrictions(config)]
+        if let layout {
+            core.append(payload("com.apple.homescreenlayout", "Home Screen", [
+                "Dock": layout.dock.map(icon),
+                "Pages": layout.pages.map { $0.map(icon) },
+            ]))
+        }
+        if config.touches.quietBadges {
+            let settings = quietApps(config).map {
+                ["BundleIdentifier": $0, "NotificationsEnabled": true, "BadgesEnabled": false] as [String: Any]
+            }
+            core.append(payload("com.apple.notificationsettings", "Notifications", ["NotificationSettings": settings]))
+        }
+        if let footnote = config.touches.lockScreenFootnote, !footnote.isEmpty {
+            core.append(payload("com.apple.shareddeviceconfiguration", "Lock Screen", ["LockScreenFootnote": footnote]))
+        }
+
+        var profiles = [profile(
+            coreID, "Stasis · Core",
+            "Keeps this iPhone simple: which apps are here, where they sit, and quiet notifications. "
+                + "Only the Mac that set up Stasis can change it.",
+            core, removable: false)]
+
+        var code: String?
+        if let web = webPayloads(config.web) {
+            var payloads = web
+            let removable = config.web.emergencyAccess
+            if removable {
+                code = emergencyCode ?? EmergencyCode.generate()
+                payloads.append(payload("com.apple.profileRemovalPassword", "Emergency Access", ["RemovalPassword": code!]))
+            }
+            profiles.append(profile(
+                webID, "Stasis · Web",
+                removable
+                    ? "Limits the web. In an emergency, remove this profile with the code on your Stasis card."
+                    : "Limits the web. Only the Mac that set up Stasis can change it.",
+                payloads, removable: removable))
+        }
+
+        return BuildResult(
+            profiles: profiles, emergencyCode: code,
+            layout: layout.map { ($0.dock.map(describe), $0.pages.map { $0.map(describe) }) },
+            warnings: warnings)
+    }
+
+    // MARK: Restrictions
+
+    static func restrictions(_ config: StasisConfig) -> [String: Any] {
+        var keys: [String: Any] = [
+            "allowAppClips": false,
+            "allowSpotlightInternetResults": false,
+        ]
+        switch config.mode {
+        case .keep:
+            keys["allowListedAppBundleIDs"] = allowlist(config)
+            if !config.apps.contains(Catalog.appStore) { keys["allowAppInstallation"] = false }
+        case .remove:
+            keys["blockedAppBundleIDs"] = config.apps.uniqued()
+            keys["allowAppInstallation"] = false
+        }
+        return payload("com.apple.applicationaccess", "Apps", keys)
+    }
+
+    /// Kept apps plus Settings, and Safari so the Web profile alone decides whether it's visible.
+    static func allowlist(_ config: StasisConfig) -> [String] {
+        (config.apps + [Catalog.settings, Catalog.safari]).uniqued()
+    }
+
+    static func quietApps(_ config: StasisConfig) -> [String] {
+        let candidates: [String] = switch config.mode {
+        case .keep: allowlist(config)
+        case .remove: Catalog.builtIns.map(\.bundleID).filter { !config.apps.contains($0) }
+        }
+        return candidates.filter { !Catalog.loudApps.contains($0) }
+    }
+
+    // MARK: Home screen
+
+    enum Icon: Equatable {
+        case app(String)
+        case folder(String, [String])
+    }
+
+    /// iOS appends any allowed app missing from the layout, so every visible app gets placed here.
+    static func homeScreenLayout(_ config: StasisConfig, warnings: inout [String]) -> (dock: [Icon], pages: [[Icon]])? {
+        guard config.mode == .keep else {
+            if config.homeScreen != nil {
+                warnings.append("Home screen layout is ignored in remove mode: the full app list isn't known.")
+            }
+            return nil
+        }
+        var visible = allowlist(config)
+        if config.web.level == .off { visible.removeAll { $0 == Catalog.safari } }
+        let isVisible = Set(visible)
+
+        let requested = config.homeScreen ?? HomeScreen(dock: Array(visible.prefix(4)))
+        let dock = Array(requested.dock.filter(isVisible.contains).uniqued().prefix(4))
+        if requested.dock.count > 4 { warnings.append("The Dock holds 4 apps; extras were moved to the pages.") }
+
+        var placed = Set(dock)
+        var pages = requested.pages.map { page in
+            page.filter { isVisible.contains($0) && placed.insert($0).inserted }
+        }
+        let rest = visible.filter { !placed.contains($0) }
+
+        if requested.dockOnly {
+            let folderApps = pages.flatMap { $0 } + rest
+            let folder: [[Icon]] = folderApps.isEmpty ? [] : [[.folder("More", folderApps)]]
+            return (dock.map(Icon.app), [[]] + folder)
+        }
+        if pages.isEmpty { pages = [[]] }
+        pages[pages.count - 1] += rest
+        return (dock.map(Icon.app), pages.filter { !$0.isEmpty }.map { $0.map(Icon.app) })
+    }
+
+    static func icon(_ icon: Icon) -> [String: Any] {
+        switch icon {
+        case .app(let id):
+            ["Type": "Application", "BundleID": id]
+        case .folder(let name, let apps):
+            ["Type": "Folder", "DisplayName": name, "Pages": [apps.map { ["Type": "Application", "BundleID": $0] }]]
+        }
+    }
+
+    static func describe(_ icon: Icon) -> String {
+        switch icon {
+        case .app(let id): Catalog.name(for: id)
+        case .folder(let name, let apps): "\(name) [\(apps.map(Catalog.name(for:)).joined(separator: ", "))]"
+        }
+    }
+
+    // MARK: Web
+
+    static func webPayloads(_ web: Web) -> [[String: Any]]? {
+        func filter(_ keys: [String: Any]) -> [String: Any] {
+            payload("com.apple.webcontent-filter", "Web Filter", ["FilterType": "BuiltIn"].merging(keys) { $1 })
+        }
+        let bookmarks = web.sites.map { ["URL": $0, "Title": host(of: $0)] }
+        switch web.level {
+        case .off:
+            return [
+                payload("com.apple.applicationaccess", "Safari", ["allowSafari": false]),
+                filter(["AutoFilterEnabled": false, "AllowListBookmarks": bookmarks]),
+            ]
+        case .allowedSites:
+            return [filter(["AutoFilterEnabled": false, "AllowListBookmarks": bookmarks])]
+        case .filtered:
+            return [filter(["AutoFilterEnabled": true, "DenyListURLs": web.blocked.map(url(for:))])]
+        case .open:
+            return nil
+        }
+    }
+
+    static func host(of site: String) -> String {
+        URL(string: site)?.host() ?? site
+    }
+
+    static func url(for site: String) -> String {
+        site.contains("://") ? site : "https://\(site)"
+    }
+
+    // MARK: Plumbing
+
+    static func payload(_ type: String, _ name: String, _ keys: [String: Any]) -> [String: Any] {
+        let slug = name.lowercased().replacingOccurrences(of: " ", with: "-")
+        return [
+            "PayloadType": type,
+            "PayloadVersion": 1,
+            "PayloadIdentifier": "\(prefix).\(slug).\(type)",
+            "PayloadUUID": UUID().uuidString,
+            "PayloadDisplayName": name,
+        ].merging(keys) { $1 }
+    }
+
+    static func profile(_ id: String, _ name: String, _ description: String, _ payloads: [[String: Any]], removable: Bool) -> Profile {
+        Profile(identifier: id, displayName: name, contents: [
+            "PayloadType": "Configuration",
+            "PayloadVersion": 1,
+            "PayloadIdentifier": id,
+            "PayloadUUID": UUID().uuidString,
+            "PayloadDisplayName": name,
+            "PayloadDescription": description,
+            "PayloadOrganization": "Stasis",
+            "PayloadRemovalDisallowed": !removable,
+            "PayloadContent": payloads,
+        ])
+    }
+}
+
+/// Emergency access codes: printed on paper, so no look-alike characters.
+public enum EmergencyCode {
+    static let alphabet = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
+
+    public static func generate() -> String {
+        var rng = SystemRandomNumberGenerator()
+        return (0..<4).map { _ in String((0..<4).map { _ in alphabet.randomElement(using: &rng)! }) }
+            .joined(separator: "-")
+    }
+}
+
+extension Sequence where Element: Hashable {
+    func uniqued() -> [Element] {
+        var seen = Set<Element>()
+        return filter { seen.insert($0).inserted }
+    }
+}

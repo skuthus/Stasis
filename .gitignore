@@ -4,3 +4,7 @@ DerivedData/
 build/
 *.xcuserstate
 spike/m0/out/
+.build/
+.swiftpm/
+profiles/
+*.stasis.local

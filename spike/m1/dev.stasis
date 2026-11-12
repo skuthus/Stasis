@@ -1,0 +1,53 @@
+{
+  "apps": [
+    "com.apple.mobilephone",
+    "com.apple.MobileSMS",
+    "com.apple.mobiletimer",
+    "com.apple.Maps",
+    "com.apple.camera",
+    "com.apple.mobileslideshow",
+    "com.apple.mobilecal",
+    "com.apple.mobilenotes",
+    "com.apple.weather",
+    "com.apple.Music",
+    "com.apple.calculator",
+    "com.apple.Passbook",
+    "com.apple.findmy"
+  ],
+  "homeScreen": {
+    "dock": [
+      "com.apple.mobilephone",
+      "com.apple.MobileSMS",
+      "com.apple.camera",
+      "com.apple.Maps"
+    ],
+    "dockOnly": false,
+    "pages": [
+      [
+        "com.apple.mobiletimer",
+        "com.apple.mobilecal",
+        "com.apple.mobilenotes",
+        "com.apple.weather",
+        "com.apple.mobileslideshow",
+        "com.apple.Music",
+        "com.apple.Passbook",
+        "com.apple.calculator",
+        "com.apple.findmy"
+      ]
+    ]
+  },
+  "mode": "keep",
+  "name": "Essentials (dev)",
+  "touches": {
+    "lockScreenFootnote": "Stasis \u00b7 present",
+    "quietBadges": true
+  },
+  "version": 1,
+  "web": {
+    "level": "off",
+    "sites": [
+      "https://en.wikipedia.org/"
+    ],
+    "emergencyAccess": true
+  }
+}

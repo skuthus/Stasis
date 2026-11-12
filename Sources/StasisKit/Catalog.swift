@@ -1,0 +1,75 @@
+/// Built-in iOS apps Stasis knows about, by bundle ID.
+public enum Catalog {
+    public struct App: Sendable, Hashable {
+        public let bundleID: String
+        public let name: String
+    }
+
+    public static let phone = "com.apple.mobilephone"
+    public static let messages = "com.apple.MobileSMS"
+    public static let facetime = "com.apple.facetime"
+    public static let settings = "com.apple.Preferences"
+    public static let safari = "com.apple.mobilesafari"
+    public static let appStore = "com.apple.AppStore"
+
+    /// Apps that keep their badges when quiet badges are on.
+    public static let loudApps: Set<String> = [phone, messages, facetime]
+
+    public static let builtIns: [App] = [
+        App(bundleID: phone, name: "Phone"),
+        App(bundleID: messages, name: "Messages"),
+        App(bundleID: facetime, name: "FaceTime"),
+        App(bundleID: "com.apple.mobiletimer", name: "Clock"),
+        App(bundleID: "com.apple.camera", name: "Camera"),
+        App(bundleID: "com.apple.mobileslideshow", name: "Photos"),
+        App(bundleID: "com.apple.Maps", name: "Maps"),
+        App(bundleID: "com.apple.mobilecal", name: "Calendar"),
+        App(bundleID: "com.apple.mobilenotes", name: "Notes"),
+        App(bundleID: "com.apple.reminders", name: "Reminders"),
+        App(bundleID: "com.apple.weather", name: "Weather"),
+        App(bundleID: "com.apple.calculator", name: "Calculator"),
+        App(bundleID: "com.apple.Music", name: "Music"),
+        App(bundleID: "com.apple.podcasts", name: "Podcasts"),
+        App(bundleID: "com.apple.Passbook", name: "Wallet"),
+        App(bundleID: "com.apple.findmy", name: "Find My"),
+        App(bundleID: "com.apple.mobilemail", name: "Mail"),
+        App(bundleID: "com.apple.DocumentsApp", name: "Files"),
+        App(bundleID: "com.apple.MobileAddressBook", name: "Contacts"),
+        App(bundleID: "com.apple.VoiceMemos", name: "Voice Memos"),
+        App(bundleID: "com.apple.Translate", name: "Translate"),
+        App(bundleID: "com.apple.compass", name: "Compass"),
+        App(bundleID: "com.apple.Health", name: "Health"),
+        App(bundleID: "com.apple.journal", name: "Journal"),
+        App(bundleID: "com.apple.iBooks", name: "Books"),
+        App(bundleID: "com.apple.news", name: "News"),
+        App(bundleID: "com.apple.stocks", name: "Stocks"),
+        App(bundleID: "com.apple.tips", name: "Tips"),
+        App(bundleID: "com.apple.tv", name: "TV"),
+        App(bundleID: "com.apple.shortcuts", name: "Shortcuts"),
+        App(bundleID: safari, name: "Safari"),
+        App(bundleID: appStore, name: "App Store"),
+        App(bundleID: settings, name: "Settings"),
+    ]
+
+    /// Third-party apps the shipped bundles mention (verified with the iTunes lookup API).
+    public static let knownApps: [App] = [
+        App(bundleID: "com.burbn.instagram", name: "Instagram"),
+        App(bundleID: "com.atebits.Tweetie2", name: "X"),
+        App(bundleID: "com.facebook.Facebook", name: "Facebook"),
+        App(bundleID: "com.facebook.Messenger", name: "Messenger"),
+        App(bundleID: "com.zhiliaoapp.musically", name: "TikTok"),
+        App(bundleID: "com.toyopagroup.picaboo", name: "Snapchat"),
+        App(bundleID: "com.reddit.Reddit", name: "Reddit"),
+        App(bundleID: "com.burbn.barcelona", name: "Threads"),
+        App(bundleID: "pinterest", name: "Pinterest"),
+        App(bundleID: "com.linkedin.LinkedIn", name: "LinkedIn"),
+        App(bundleID: "com.google.ios.youtube", name: "YouTube"),
+        App(bundleID: "xyz.blueskyweb.app", name: "Bluesky"),
+    ]
+
+    private static let names = Dictionary(uniqueKeysWithValues: (builtIns + knownApps).map { ($0.bundleID, $0.name) })
+
+    public static func name(for bundleID: String) -> String {
+        names[bundleID] ?? bundleID
+    }
+}

@@ -1,0 +1,7 @@
+{
+  "name": "Most Minimal",
+  "mode": "keep",
+  "apps": ["com.apple.mobilephone", "com.apple.MobileSMS", "com.apple.mobiletimer"],
+  "homeScreen": { "dock": ["com.apple.mobilephone", "com.apple.MobileSMS", "com.apple.mobiletimer"], "dockOnly": true },
+  "web": { "level": "off" }
+}

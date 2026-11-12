@@ -1,0 +1,20 @@
+{
+  "name": "Productivity",
+  "mode": "keep",
+  "apps": [
+    "com.apple.mobilephone", "com.apple.MobileSMS", "com.apple.mobiletimer",
+    "com.apple.Maps", "com.apple.camera", "com.apple.mobileslideshow", "com.apple.mobilecal",
+    "com.apple.mobilenotes", "com.apple.weather", "com.apple.Music", "com.apple.calculator",
+    "com.apple.Passbook", "com.apple.findmy",
+    "com.apple.mobilemail", "com.apple.reminders", "com.apple.DocumentsApp"
+  ],
+  "homeScreen": {
+    "dock": ["com.apple.mobilephone", "com.apple.MobileSMS", "com.apple.mobilemail", "com.apple.mobilecal"],
+    "pages": [[
+      "com.apple.reminders", "com.apple.mobilenotes", "com.apple.DocumentsApp", "com.apple.mobilesafari",
+      "com.apple.Maps", "com.apple.camera", "com.apple.mobileslideshow", "com.apple.mobiletimer",
+      "com.apple.weather", "com.apple.Music", "com.apple.Passbook", "com.apple.calculator", "com.apple.findmy"
+    ]]
+  },
+  "web": { "level": "allowedSites", "sites": [] }
+}
