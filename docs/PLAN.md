@@ -109,31 +109,31 @@ Emergency SOS and emergency calls always work regardless; the setup screen says 
 ## M0 checklist
 
 **Apps**
-- [ ] Allowlist hides apps everywhere: home screen, App Library, Spotlight, Siri suggestions, share sheets
-- [ ] Blocklist does the same
+- [x] Allowlist hides apps everywhere: home screen, App Library, Spotlight, Siri suggestions. Share sheets leak Mail, Books, Accessibility Reader (dead ends); placed widgets linger as dead tiles
+- [x] Blocklist does the same, and also removes the hidden apps' widgets (share sheets not checked)
 - [ ] What can't be removed (Settings, Phone, Control Center, lock screen Camera, widgets)
-- [ ] Fixed home screen layout honored exactly; behavior for apps left off the layout
-- [ ] Dock-only layout leaves pages truly empty
+- [x] Fixed home screen layout honored exactly, icons can't be moved or deleted; apps left off the layout are appended by bundle ID
+- [x] Dock-only layout leaves pages truly empty, using `Pages: [[], [folder]]` (an empty `Pages` array doesn't)
 
 **Device control**
-- [ ] `cfgutil` installs profiles silently on a supervised phone
-- [ ] Whether `cfgutil` can supervise, or the Configurator GUI is required
+- [x] `cfgutil` installs profiles silently on a supervised phone, given the supervision identity (`-C`/`-K`)
+- [x] `cfgutil` can supervise without the Configurator GUI: `activate`, then `prepare --supervised` (M1)
 - [ ] Phone-side experience after erase, including the supervised notice
 - [ ] Skipping Setup Assistant panes
 
 **Web**
-- [ ] Web filter covers WKWebView, SFSafariViewController, ASWebAuthenticationSession
-- [ ] Tapping a link in Messages with Safari off
+- [ ] Web filter covers WKWebView, SFSafariViewController, ASWebAuthenticationSession. SFSafariViewController: yes. Sign-in sessions: exempt, but Google's can't browse elsewhere. WKWebView: not isolated yet
+- [ ] Tapping a link in Messages with Safari off (no SIM to test; links in Notes do nothing)
 - [ ] Allowlist mode and subresources (images, scripts from other domains)
-- [ ] Full-screen Web Clips with Safari off
-- [ ] Removal password works on a supervised phone's restrictions profile
-- [ ] Removing Stasis · Web restores Safari immediately, no restart
-- [ ] Safari in Core allowlist + Safari off in Web profile: "off" wins cleanly
+- [ ] Full-screen Web Clips with Safari off (App Store "Get" clips need Safari allowed to apps.apple.com)
+- [x] Removal password works on a supervised phone's restrictions profile
+- [x] Removing Stasis · Web restores Safari immediately, no restart
+- [x] Safari in Core allowlist + Safari off in Web profile: "off" wins cleanly
 
 **Native touches**
-- [ ] Lock screen footnote
-- [ ] Wallpaper via Configurator
-- [ ] Badges removed via notification settings
+- [x] Lock screen footnote
+- [x] ~~Wallpaper via Configurator~~ Dropped: wallpaper stays the user's to change, never restricted
+- [x] Badges removed via notification settings, Settings included (third-party apps unproven)
 - [ ] Tinted icons survive the fixed layout
 
 ## Open questions
