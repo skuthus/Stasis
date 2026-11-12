@@ -15,7 +15,31 @@ final class AppModel {
     var lockedSummary: LockedSummary?
 
     let identity = Identity.standard
+    /// `identity.exists`, kept as state so menus and views update when it changes.
+    private(set) var hasIdentity = Identity.standard.exists
+    /// Set once the identity is backed up (or came from a backup), so setup stops nudging.
+    var identityBackedUp = UserDefaults.standard.bool(forKey: "identityBackedUp") {
+        didSet { UserDefaults.standard.set(identityBackedUp, forKey: "identityBackedUp") }
+    }
+    var identitySheet: IdentitySheet?
+    /// The last install found the phone locked; cleared when one gets through.
+    private(set) var phoneLocked = false
+    /// Apple Configurator's command-line tools, rechecked while polling so setup notices the install.
+    private(set) var toolsInstalled = Cfgutil.isInstalled
+    /// The welcome walkthrough, shown once on first launch and from the Help menu.
+    var showWelcome = !UserDefaults.standard.bool(forKey: "welcomed") {
+        didSet { if !showWelcome { UserDefaults.standard.set(true, forKey: "welcomed") } }
+    }
+    /// The newest emergency code, for reprinting the card.
+    private(set) var savedEmergencyCode: String?
     private var monitor: Task<Void, Never>?
+    /// Phones already checked against this identity, so the check runs once per phone.
+    private var checkedECIDs: Set<String> = []
+
+    enum IdentitySheet: String, Identifiable {
+        case backup, restore
+        var id: Self { self }
+    }
     private var lastECIDs: [String] = []
 
     struct LockedSummary: Identifiable {
@@ -34,11 +58,13 @@ final class AppModel {
         let saved = try? StasisConfig.load(from: Self.currentURL)
         config = saved ?? (try? Bundles.named("essentials")) ?? StasisConfig(name: "Essentials", mode: .keep, apps: [])
         lastApplied = try? StasisConfig.load(from: Self.appliedURL)
+        savedEmergencyCode = (try? String(contentsOf: Self.emergencyCodeURL, encoding: .utf8))?
+            .trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
     }
 
     var hasChanges: Bool { config != lastApplied || (device?.stasisProfiles.isEmpty ?? true) }
 
-    var cfgutil: Cfgutil { Cfgutil(identity: identity.exists ? identity : nil) }
+    var cfgutil: Cfgutil { Cfgutil(identity: hasIdentity ? identity : nil) }
 
     // MARK: Device monitoring
 
@@ -53,7 +79,8 @@ final class AppModel {
     }
 
     private func poll() async {
-        guard Cfgutil.isInstalled, busy == nil else { return }
+        toolsInstalled = Cfgutil.isInstalled
+        guard toolsInstalled, busy == nil else { return }
         let cfgutil = self.cfgutil
         let ecids = (try? await Task.detached { try cfgutil.connectedECIDs() }.value) ?? []
         if ecids != lastECIDs {
@@ -64,7 +91,7 @@ final class AppModel {
 
     func refreshDevice() async {
         guard Cfgutil.isInstalled else { device = nil; return }
-        let cfgutil = self.cfgutil, canPair = identity.exists
+        let cfgutil = self.cfgutil, canPair = hasIdentity
         device = try? await Task.detached {
             let device = try cfgutil.device()
             // A phone that only pairs with its supervisor refuses us until we pair with the identity.
@@ -72,6 +99,22 @@ final class AppModel {
             try cfgutil.pair()
             return try cfgutil.device()
         }.value
+        await adoptIfOurs()
+    }
+
+    /// A phone this identity supervises counts as ours even when this Mac didn't set it up:
+    /// a restored backup, or a lost Supervised.json.
+    private func adoptIfOurs() async {
+        guard let device, device.isSupervised, device.organization == "Stasis", hasIdentity,
+              !supervisedECIDs.contains(device.ecid), checkedECIDs.insert(device.ecid).inserted
+        else { return }
+        let cfgutil = self.cfgutil
+        if (try? await Task.detached { try cfgutil.supervisesDevice() }.value) == true { recordSupervised(device.ecid) }
+    }
+
+    private func recordSupervised(_ ecid: String) {
+        supervisedECIDs.insert(ecid)
+        try? JSONEncoder().encode(supervisedECIDs.sorted()).write(to: Self.supervisedURL, options: .atomic)
     }
 
     // MARK: Actions
@@ -91,6 +134,22 @@ final class AppModel {
     func createIdentity() async {
         let identity = self.identity
         _ = await perform("Creating supervision identity…") { try identity.generate() }
+        hasIdentity = identity.exists
+    }
+
+    func backUpIdentity(to url: URL, password: String) async throws {
+        let identity = self.identity
+        try await Task.detached { try identity.exportBackup(to: url, password: password) }.value
+        identityBackedUp = true
+    }
+
+    func restoreIdentity(from url: URL, password: String) async throws {
+        let identity = self.identity
+        try await Task.detached { try identity.restore(from: url, password: password) }.value
+        hasIdentity = true
+        identityBackedUp = true
+        checkedECIDs = []
+        await refreshDevice()
     }
 
     func supervise(forbidPairing: Bool) async -> Bool {
@@ -100,10 +159,7 @@ final class AppModel {
             try cfgutil.prepare(organization: "Stasis", forbidPairing: forbidPairing)
         } != nil
         await refreshDevice()
-        if ok, let device {
-            supervisedECIDs.insert(device.ecid)
-            try? JSONEncoder().encode(supervisedECIDs.sorted()).write(to: Self.supervisedURL, options: .atomic)
-        }
+        if ok, let device { recordSupervised(device.ecid) }
         return ok
     }
 
@@ -146,30 +202,61 @@ final class AppModel {
         await refreshDevice()
     }
 
-    func release() async {
+    /// Removes every Stasis limit. The phone stays linked, so locking again needs no erase.
+    @discardableResult
+    func release() async -> Bool {
         let cfgutil = self.cfgutil
-        _ = await perform("Releasing iPhone…") { try Applier.release(with: cfgutil) }
+        let ok = await perform("Removing limits…") { _ = try Applier.release(with: cfgutil) } != nil
+        if ok {
+            lastApplied = nil
+            try? FileManager.default.removeItem(at: Self.appliedURL)
+        }
+        await refreshDevice()
+        return ok
+    }
+
+    /// Drops a phone that's no longer ours (erased, here or on the phone).
+    func forget(_ ecid: String) {
+        supervisedECIDs.remove(ecid)
+        checkedECIDs.remove(ecid)
+        try? JSONEncoder().encode(supervisedECIDs.sorted()).write(to: Self.supervisedURL, options: .atomic)
         lastApplied = nil
         try? FileManager.default.removeItem(at: Self.appliedURL)
-        await refreshDevice()
     }
 
     /// Keeps the temporary "Get …" icons matching the apps still to install; removes them when none are left.
-    func updateSetupIcons(_ apps: [ProfileBuilder.SetupApp]) async {
+    /// Returns false when the update didn't happen, so callers try again on their next pass.
+    /// A locked phone isn't an error here, just a wait: `phoneLocked` asks the person to unlock it.
+    @discardableResult
+    func updateSetupIcons(_ apps: [ProfileBuilder.SetupApp]) async -> Bool {
         let cfgutil = self.cfgutil
+        let work: @Sendable () throws -> Void
         if apps.isEmpty {
-            guard device?.profiles.contains(where: { $0.identifier == ProfileBuilder.setupID }) == true else { return }
-            _ = await perform("Tidying the home screen…") { try cfgutil.remove([ProfileBuilder.setupID]) }
+            guard device?.profiles.contains(where: { $0.identifier == ProfileBuilder.setupID }) == true else { return true }
+            work = { try cfgutil.remove([ProfileBuilder.setupID]) }
         } else {
             let profile = ProfileBuilder.setupProfile(apps)
             let url = FileManager.default.temporaryDirectory.appending(path: profile.filename)
-            guard (try? profile.data().write(to: url)) != nil else { return }
-            _ = await perform("Adding App Store shortcuts…") {
+            guard (try? profile.data().write(to: url)) != nil else { return false }
+            work = {
                 defer { try? FileManager.default.removeItem(at: url) }
                 try cfgutil.install([url])
             }
         }
+        busy = apps.isEmpty ? "Tidying the home screen…" : "Updating the Get icons…"
+        defer { busy = nil }
+        do {
+            try await Task.detached(operation: work).value
+            phoneLocked = false
+        } catch CfgutilError.phoneLocked {
+            phoneLocked = true
+            return false
+        } catch {
+            self.error = String(describing: error)
+            return false
+        }
         await refreshDevice()
+        return true
     }
 
     func installedApps() async -> Set<String> {
@@ -268,9 +355,16 @@ final class AppModel {
         try? config.encoded().write(to: url, options: .atomic)
     }
 
+    static let emergencyCodeURL = Identity.directory.appending(path: "emergency-code.txt")
+
     private func saveEmergencyCode(_ code: String) {
-        let file = Identity.directory.appending(path: "emergency-code.txt")
+        savedEmergencyCode = code
+        let file = Self.emergencyCodeURL
         try? (code + "\n").write(to: file, atomically: true, encoding: .utf8)
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
     }
+}
+
+extension String {
+    var nilIfEmpty: String? { isEmpty ? nil : self }
 }

@@ -29,6 +29,9 @@ struct InstallAppsSheet: View {
                         .foregroundStyle(installed.contains(id) ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
                 }
             }
+            if model.phoneLocked {
+                StatusLine(.warning, "Your iPhone locked itself. Unlock it so Stasis can update the Get icons.")
+            }
             Spacer(minLength: 0)
             HStack {
                 if let busy = model.busy {
@@ -54,9 +57,8 @@ struct InstallAppsSheet: View {
         ready = true
         while !Task.isCancelled {
             installed = await model.installedApps()
-            if remaining != shortcutsFor {
+            if remaining != shortcutsFor, await model.updateSetupIcons(await infos.setupApps(for: remaining)) {
                 shortcutsFor = remaining
-                await model.updateSetupIcons(await infos.setupApps(for: remaining))
             }
             try? await Task.sleep(for: .seconds(4))
         }

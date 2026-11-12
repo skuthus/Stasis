@@ -27,6 +27,8 @@ public enum CfgutilError: Error, CustomStringConvertible {
     case failed(String)
     case noDevice
     case needsIdentity
+    /// The phone answered "NotNow": it's locked, and profiles only install while it's unlocked.
+    case phoneLocked
 
     public var description: String {
         switch self {
@@ -35,6 +37,7 @@ public enum CfgutilError: Error, CustomStringConvertible {
         case .failed(let output): output
         case .noDevice: "No iPhone connected. Plug it in, unlock it, and tap Trust if asked."
         case .needsIdentity: "No supervision identity."
+        case .phoneLocked: "Your iPhone is locked. Unlock it, and keep it unlocked while Stasis works."
         }
     }
 }
@@ -131,15 +134,67 @@ public struct Cfgutil: Sendable {
     /// Supervises a freshly erased, activated phone with this identity and skips Setup Assistant.
     /// `forbidPairing` stops the phone trusting any other computer, which is what actually
     /// protects the profiles: removal needs only a trusted pairing, not the identity.
-    public func prepare(organization: String, forbidPairing: Bool, language: String = "en", locale: String = "en_US") throws {
+    /// Setup Assistant screens left for the person after `prepare`.
+    public enum SetupScreens: Sendable {
+        /// Skip every screen (a phone with nothing to restore).
+        case none
+        /// Keep what a person's own iPhone needs: Wi-Fi, passcode and Face ID, Apple Account,
+        /// SIM and phone number, iMessage, location, and keeping an Apple Watch paired.
+        /// Restoring a backup is skipped: a Stasis phone starts empty, with only what was chosen.
+        case essentials
+    }
+
+    /// Screens skipped for `.essentials`: tours, appearance, restoring, and things Stasis already decides.
+    /// Language and region come from this Mac instead of their screens.
+    static let skippedForEssentials = [
+        "accessibility-appearance", "action-button", "android", "app-store", "appearance", "apple-intelligence",
+        "applepay", "camera-controls", "device-features-tour", "diagnostics", "dictation-setup", "feature-highlights",
+        "home-button", "intended-user", "keyboard-setup", "language", "liquid-glass", "multitasking",
+        "preferred-language-setup", "privacy", "region", "restore", "restore-completed", "safety", "safety-and-handling",
+        "screen-saver", "screentime", "siri", "software-update", "tap-to-setup", "terms-of-address", "true-tone",
+        "tv-home-screen-sync", "tv-provider", "update-completed", "web-content-filtering", "welcome",
+        "where-is-this-apple-tv", "zoom",
+    ]
+
+    /// This Mac's language and region, in the form cfgutil takes ("en", "en_US").
+    public static var macLanguage: (language: String, locale: String) {
+        let language = Locale.current.language.languageCode?.identifier ?? "en"
+        let locale = Locale.current.identifier.split(separator: "@").first.map(String.init) ?? "en_US"
+        return (language, locale)
+    }
+
+    public func prepare(
+        organization: String, forbidPairing: Bool, screens: SetupScreens = .essentials,
+        language: String = macLanguage.language, locale: String = macLanguage.locale
+    ) throws {
         guard let identity else { throw CfgutilError.needsIdentity }
         var args = [
             "--timeout", "120", "prepare", "--supervised", "--name", organization,
-            "--host-cert", identity.certificate.path, "--skip-all", "--language", language, "--locale", locale,
+            "--host-cert", identity.certificate.path, "--language", language, "--locale", locale,
         ]
+        switch screens {
+        case .none: args.append("--skip-all")
+        case .essentials: args += Self.skippedForEssentials.map { "--skip-\($0)" }
+        }
         if forbidPairing { args.append("--forbid-pairing") }
         try run(args, needsIdentity: true)
         try pair()
+    }
+
+    /// Whether this Mac's identity supervises the connected phone. Only the supervisor installs
+    /// silently, so it installs and removes a profile that changes nothing (App Clips are already off).
+    public func supervisesDevice() throws -> Bool {
+        let profile = ProfileBuilder.checkProfile()
+        let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).mobileconfig")
+        try profile.data().write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        do {
+            try install([url])
+        } catch CfgutilError.failed(let message) where message.contains("requires a supervision identity") {
+            return false
+        }
+        try remove([profile.identifier])
+        return true
     }
 
     // MARK: Plumbing
@@ -173,6 +228,7 @@ public struct Cfgutil: Sendable {
         process.waitUntilExit()
         guard process.terminationStatus == 0 || !checkStatus else {
             let text = String(decoding: data, as: UTF8.self)
+            if text.contains("(NotNow)") { throw CfgutilError.phoneLocked }
             let message = text.split(separator: "\n").first { $0.contains("error:") }.map(String.init) ?? text
             throw CfgutilError.failed(message.trimmingCharacters(in: .whitespacesAndNewlines))
         }

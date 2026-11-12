@@ -7,7 +7,7 @@ struct StartSection: View {
     @Environment(AppModel.self) private var model
     @State private var pending: StasisConfig?
 
-    private static let blurbs = [
+    static let blurbs = [
         "most-minimal": "Calls, texts, and the time. Nothing else on the screen.",
         "essentials": "The everyday tools: maps, camera, calendar, music, wallet. No browser.",
         "productivity": "Essentials plus mail, reminders, files, and only the websites you choose.",
@@ -39,7 +39,7 @@ struct StartSection: View {
     }
 }
 
-private struct BundleCard: View {
+struct BundleCard: View {
     let name: String
     let blurb: String
     let isCurrent: Bool

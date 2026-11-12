@@ -116,6 +116,16 @@ func ids(_ items: Any?) -> [String] {
         #expect(!ProfileBuilder.build(config).warnings.isEmpty)
     }
 
+    @Test func fullPagesSpillOntoTheNext() {
+        let many = (1...30).map { "com.example.app\($0)" }
+        let config = StasisConfig(
+            name: "t", mode: .keep, apps: [phone, messages] + many,
+            homeScreen: HomeScreen(dock: [phone, messages], pages: [many]), web: Web(level: .off))
+        let pages = layout(config).dropFirst()
+        #expect(pages.map(\.count) == [24, 7])  // 30 apps, then Settings
+        #expect(pages.first?.first as? String == "com.example.app1")
+    }
+
     @Test func removeModeLeavesTheArrangementAlone() {
         #expect(ProfileBuilder.build(StasisConfig(name: "t", mode: .remove, apps: [clock])).homeScreen == nil)
     }

@@ -34,6 +34,11 @@ public struct Identity: Sendable {
     public func generate(organization: String = "Stasis") throws {
         guard !exists else { throw IdentityError.alreadyExists(certificate.deletingLastPathComponent().path) }
         let (cert, key) = try Self.make(organization: organization)
+        try write(certificate: cert, privateKey: key)
+    }
+
+    /// Writes both files owner-only, in an owner-only folder.
+    func write(certificate cert: Data, privateKey key: Data) throws {
         let fm = FileManager.default
         let folder = certificate.deletingLastPathComponent()
         try fm.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -78,12 +83,16 @@ public struct Identity: Sendable {
 public enum IdentityError: Error, CustomStringConvertible {
     case alreadyExists(String)
     case writeFailed(String)
+    case wrongPassword
+    case notABackup
 
     public var description: String {
         switch self {
         case .alreadyExists(let path):
             "A supervision identity already exists in \(path). Stasis won't replace it: phones supervised with it would need a full erase."
         case .writeFailed(let path): "Couldn't write \(path)."
+        case .wrongPassword: "That password doesn't open this backup."
+        case .notABackup: "This file isn't a supervision identity backup."
         }
     }
 }

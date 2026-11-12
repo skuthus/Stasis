@@ -5,26 +5,90 @@ import StasisKit
 @main
 struct Stasis: ParsableCommand {
     static let configuration = CommandConfiguration(
-        abstract: "Turn a spare iPhone into a dumb phone that stays that way.",
-        subcommands: [Bundles.self, Init.self, Build.self, Apply.self, Status.self, Release.self, CreateIdentity.self])
+        abstract: "Turn your iPhone into a dumb phone that stays that way.",
+        subcommands: [Bundles.self, Init.self, Build.self, Apply.self, Status.self, Release.self, IdentityCommand.self])
 }
 
 extension Stasis {
-    struct CreateIdentity: ParsableCommand {
+    struct IdentityCommand: ParsableCommand {
         static let configuration = CommandConfiguration(
-            commandName: "identity", abstract: "Create the supervision identity (never replaces an existing one).")
+            commandName: "identity", abstract: "Create, back up, restore, or check the supervision identity.",
+            subcommands: [Create.self, Backup.self, Restore.self, Check.self], defaultSubcommand: Create.self)
+    }
 
+    struct IdentityOptions: ParsableArguments {
         @Option(help: "Folder for the identity files.")
         var directory = Identity.directory.path
 
-        func run() throws {
+        var identity: Identity {
             let folder = URL(filePath: directory, directoryHint: .isDirectory)
-            let identity = Identity(
-                certificate: folder.appending(path: "stasis.cert.der"),
-                privateKey: folder.appending(path: "stasis.key.der"))
+            return Identity(
+                certificate: folder.appending(path: "stasis.cert.der"), privateKey: folder.appending(path: "stasis.key.der"))
+        }
+    }
+
+    /// From STASIS_PASSWORD when set (for scripts), otherwise asked for without echo.
+    static func password(_ prompt: String, confirm: Bool) throws -> String {
+        if let password = ProcessInfo.processInfo.environment["STASIS_PASSWORD"], !password.isEmpty { return password }
+        func ask(_ prompt: String) -> String {
+            var buffer = [CChar](repeating: 0, count: 256)
+            guard let line = readpassphrase(prompt, &buffer, buffer.count, 0) else { return "" }
+            return String(cString: line)
+        }
+        let password = ask(prompt)
+        guard password.count >= 8 else { throw ValidationError("Use at least 8 characters.") }
+        if confirm, ask("Again: ") != password { throw ValidationError("The passwords don't match.") }
+        return password
+    }
+
+    struct Create: ParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Create the supervision identity (never replaces an existing one).")
+        @OptionGroup var options: IdentityOptions
+
+        func run() throws {
+            let identity = options.identity
             try identity.generate()
             print("Created \(identity.certificate.path) and \(identity.privateKey.path).")
-            print("Back these up. Without them, changing a supervised phone means erasing it.")
+            print("Back it up with `stasis identity backup`. Without it, changing a supervised phone means erasing it.")
+        }
+    }
+
+    struct Backup: ParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Save a password-protected backup (.p12, also readable by Apple Configurator).")
+        @OptionGroup var options: IdentityOptions
+        @Argument(help: "Where to save the backup.") var file: String
+
+        func run() throws {
+            let identity = options.identity
+            guard identity.exists else { throw ValidationError("No supervision identity in \(options.directory).") }
+            try identity.exportBackup(to: URL(filePath: file), password: Stasis.password("Backup password: ", confirm: true))
+            print("Saved \(file). Keep it and its password somewhere safe, apart from this Mac.")
+        }
+    }
+
+    struct Restore: ParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Put a backed-up identity on this Mac.")
+        @OptionGroup var options: IdentityOptions
+        @Argument(help: "The backup file.") var file: String
+
+        func run() throws {
+            try options.identity.restore(from: URL(filePath: file), password: Stasis.password("Backup password: ", confirm: false))
+            print("Restored. This Mac can now manage the phones that identity supervises.")
+        }
+    }
+
+    struct Check: ParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Check that this identity supervises the connected iPhone.")
+        @OptionGroup var options: IdentityOptions
+
+        func run() throws {
+            let cfgutil = Cfgutil(identity: options.identity)
+            let device = try cfgutil.requireDevice()
+            if device.pairingProhibited { try cfgutil.pair() }
+            print(try cfgutil.supervisesDevice()
+                  ? "This identity supervises \(device.name)."
+                  : "\(device.name) is supervised by a different identity.")
         }
     }
 }

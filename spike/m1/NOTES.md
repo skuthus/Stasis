@@ -51,3 +51,10 @@ cfgutil -C stasis.cert.der -K stasis.key.der prepare \
 - Removing the `com.apple.homescreenlayout` payload makes iOS go back to its own saved arrangement, not the one the payload set.
 - `cfgutil -C -K set-icon-layout <file.json>` arranges the home screen with no profile: the file is the `get-icon-layout` format (Dock, then pages; a folder is `[name, apps...]`). It took the exact arrangement, and kept an empty page one for the Dock-only look (iOS split the folder into pages of 9).
 - So Stasis sends the arrangement once and leaves it the user's. Core no longer carries a layout payload.
+- Confirmed by hand on the phone: icons move freely, and with `allowAppRemoval: false` there's no Delete App (Remove from Home Screen stays).
+
+## Identity backup and recognition (M3, 2026-11-12)
+
+- Backups are password-protected PKCS#12 made with macOS's `/usr/bin/openssl` (LibreSSL 3.3.6; password passed through the environment). Round trip restores the identity byte for byte, and OpenSSL 3 reads the file with `-legacy`, like Configurator's own exports. Importing it into Apple Configurator itself is untested.
+- cfgutil exposes no supervisor fingerprint (`organizationMagic` reads as missing). To tell whether an identity supervises a phone, Stasis installs and removes a profile that changes nothing (`allowAppClips: false`, already set by Core). The supervisor succeeds; any other identity gets "requires a supervision identity". A profile with no payloads is rejected as invalid, so it needs one.
+- The app runs that check once per supervised "Stasis" phone it doesn't already know, so a restored backup (or a lost Supervised.json) picks the phone up without an erase.

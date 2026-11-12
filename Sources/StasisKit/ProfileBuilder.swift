@@ -211,8 +211,15 @@ public enum ProfileBuilder {
         }
         if pages.isEmpty { pages = [[]] }
         pages[pages.count - 1] += rest
-        return (dock.map(Icon.app), pages.filter { !$0.isEmpty }.map { $0.map(Icon.app) })
+        // A full page spills onto the next one, as it does on the phone.
+        let fitted = pages.flatMap { page in
+            stride(from: 0, to: page.count, by: pageCapacity).map { Array(page[$0..<min($0 + pageCapacity, page.count)]) }
+        }
+        return (dock.map(Icon.app), fitted.map { $0.map(Icon.app) })
     }
+
+    /// Icons on one iPhone home screen page: 4 across, 6 down.
+    public static let pageCapacity = 24
 
     static func describe(_ icon: Icon) -> String {
         switch icon {
@@ -252,6 +259,13 @@ public enum ProfileBuilder {
     }
 
     // MARK: Plumbing
+
+    /// Installed and removed at once to test the identity (see `Cfgutil.supervisesDevice`).
+    static func checkProfile() -> Profile {
+        profile(
+            "\(prefix).check", "Stasis · Check", "Checks that this Mac supervises the phone. Removed right away.",
+            [payload("com.apple.applicationaccess", "Check", ["allowAppClips": false])], removable: true)
+    }
 
     static func payload(_ type: String, _ name: String, _ keys: [String: Any]) -> [String: Any] {
         let slug = name.lowercased().replacingOccurrences(of: " ", with: "-")

@@ -1,6 +1,6 @@
 # Stasis plan
 
-Turn a spare iPhone into a dumb phone that stays that way.
+Turn your own iPhone (your everyday phone, not a spare) into a dumb phone that stays that way. Setup checks what matters is saved, erases it, links it to the Mac, and starts it **empty** (no restore; decided 2026-11-12): iCloud brings back photos, messages, and contacts, and only the chosen apps get installed.
 
 ## Principles
 
@@ -48,7 +48,7 @@ Nothing in v1 depends on it. Maybe a minimal front end later.
 
 ### 5. Docs and site
 
-Requirements (Mac, spare iPhone, cable, Configurator), setup walkthrough, FAQ, recovery (lost Mac or identity means a recovery-mode erase; Activation Lock).
+Requirements (Mac, your iPhone, cable, Configurator, room for a backup), setup walkthrough, FAQ, recovery (lost Mac or identity means a recovery-mode erase; Activation Lock).
 
 ## Bundles
 
@@ -99,10 +99,10 @@ Emergency SOS and emergency calls always work regardless; the setup screen says 
 
 | | Milestone | Done when |
 |---|---|---|
-| **M0** | Spike on the spare iPhone ✅ (2026-11-10, iOS 27.2.1; see `spike/m0/FINDINGS.md`) | We know what handwritten profiles really do on current iOS |
+| **M0** | Spike on a test iPhone ✅ (2026-11-10, iOS 27.2.1; see `spike/m0/FINDINGS.md`) | We know what handwritten profiles really do on current iOS |
 | **M1** | StasisKit + CLI ✅ (2026-11-12; see `spike/m1/NOTES.md`) | `stasis apply` locks the phone from a JSON file |
 | **M2** | Mac app MVP ✅ (2026-11-12; app in `Sources/StasisMac`, build with `Scripts/build-app.sh`) | Pick, arrange, supervise, lock without the terminal |
-| **M3** | Polish | Bundles ✅, personal touches ✅, edit/re-lock ✅, release ✅, card, identity backup, docs |
+| **M3** | Polish ✅ (2026-11-12; user guide in `docs/GUIDE.md`) | Bundles, personal touches, card, edit/re-lock, release, identity backup, docs, guided welcome / setup / stopping for non-technical users |
 | **M4** | Public release | Notarized DMG, site |
 | **M5** | Companion app (maybe) | Only if a clear v1.x reason appears |
 

@@ -59,11 +59,28 @@ struct PhonePreview: View {
         .padding(.horizontal, 26).padding(.top, 14).padding(.bottom, 18)
     }
 
+    /// Pages side by side in a paging scroll view, so a two-finger swipe flips pages like on the phone.
     private func grid(_ layout: ProfileBuilder.Layout) -> some View {
         let pages = layout.pages.isEmpty ? [[]] : layout.pages
-        let index = min(page, pages.count - 1)
-        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 4), spacing: 14) {
-            ForEach(Array(pages[index].enumerated()), id: \.element) { position, icon in
+        return ScrollView(.horizontal) {
+            HStack(spacing: 0) {
+                ForEach(pages.indices, id: \.self) { index in
+                    pageGrid(pages[index], index: index)
+                        .containerRelativeFrame(.horizontal)
+                        .id(index)
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .scrollTargetBehavior(.paging)
+        .scrollIndicators(.never)
+        .scrollPosition(id: Binding(get: { min(page, pages.count - 1) }, set: { page = $0 ?? 0 }))
+        .frame(maxHeight: .infinity)
+    }
+
+    private func pageGrid(_ icons: [ProfileBuilder.Icon], index: Int) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 4), spacing: 14) {
+            ForEach(Array(icons.enumerated()), id: \.element) { position, icon in
                 IconView(icon: icon, size: iconSize, showsLabel: true)
                     .dropDestination(for: String.self) { items, _ in
                         guard let app = items.first else { return false }

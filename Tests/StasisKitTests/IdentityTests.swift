@@ -33,3 +33,26 @@ import X509
         #expect(throws: IdentityError.self) { try identity.generate() }
     }
 }
+
+@Suite struct IdentityBackups {
+    func identity(in folder: URL) -> Identity {
+        Identity(certificate: folder.appending(path: "c.der"), privateKey: folder.appending(path: "k.der"))
+    }
+
+    @Test func backupRestoresTheSameIdentity() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "stasis-backup-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let original = identity(in: root.appending(path: "a")), restored = identity(in: root.appending(path: "b"))
+        try original.generate()
+        let backup = root.appending(path: "backup.p12")
+        let password = UUID().uuidString
+        try original.exportBackup(to: backup, password: password)
+
+        #expect(throws: IdentityError.self) { try restored.restore(from: backup, password: "not it") }
+        #expect(!restored.exists)
+        try restored.restore(from: backup, password: password)
+        #expect(try Data(contentsOf: restored.certificate) == Data(contentsOf: original.certificate))
+        #expect(try Data(contentsOf: restored.privateKey) == Data(contentsOf: original.privateKey))
+        #expect(throws: IdentityError.self) { try restored.restore(from: backup, password: password) }
+    }
+}

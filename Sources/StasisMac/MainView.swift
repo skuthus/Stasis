@@ -5,7 +5,7 @@ struct MainView: View {
     @Environment(AppModel.self) private var model
     @State private var section: Section = .start
     @State private var settingUp = false
-    @State private var confirmRelease = false
+    @State private var stopping = false
     @State private var installing: [String]?
 
     enum Section: String, CaseIterable, Identifiable {
@@ -41,23 +41,21 @@ struct MainView: View {
             .frame(minWidth: 420)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            DeviceBar(settingUp: $settingUp, confirmRelease: $confirmRelease, installing: $installing)
+            DeviceBar(settingUp: $settingUp, stopping: $stopping, installing: $installing)
         }
         .frame(minWidth: 900, minHeight: 760)
         .sheet(isPresented: $settingUp) { SetupFlow() }
+        .sheet(isPresented: $stopping) { StopUsingFlow() }
+        .sheet(isPresented: $model.showWelcome) { WelcomeFlow() }
         .sheet(isPresented: Binding(get: { installing != nil }, set: { if !$0 { installing = nil } })) {
             InstallAppsSheet(apps: installing ?? [])
         }
         .sheet(item: $model.lockedSummary) { LockedView(summary: $0) }
+        .sheet(item: $model.identitySheet) { IdentityBackupSheet(mode: $0) }
         .alert("Something went wrong", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("OK") { model.error = nil }
         } message: {
             Text(model.error ?? "")
-        }
-        .confirmationDialog("Release this iPhone?", isPresented: $confirmRelease) {
-            Button("Release", role: .destructive) { Task { await model.release() } }
-        } message: {
-            Text("Removes every Stasis profile. The phone goes back to normal, still supervised, so you can lock it again later.")
         }
         .task { model.startMonitoring() }
     }
@@ -66,7 +64,7 @@ struct MainView: View {
 struct DeviceBar: View {
     @Environment(AppModel.self) private var model
     @Binding var settingUp: Bool
-    @Binding var confirmRelease: Bool
+    @Binding var stopping: Bool
     @Binding var installing: [String]?
 
     var body: some View {
@@ -81,9 +79,7 @@ struct DeviceBar: View {
                 ProgressView().controlSize(.small)
                 Text(busy).foregroundStyle(.secondary)
             } else if let device = model.device, model.isOurs(device) {
-                if !device.stasisProfiles.isEmpty {
-                    Button("Release…") { confirmRelease = true }
-                }
+                Button("Stop Using Stasis…") { stopping = true }
                 Button(device.stasisProfiles.isEmpty ? "Lock iPhone" : "Apply Changes") {
                     Task {
                         let missing = await model.missingApps()
@@ -91,7 +87,7 @@ struct DeviceBar: View {
                     }
                 }
                     .buttonStyle(.borderedProminent)
-                    .disabled(!model.hasChanges || !model.identity.exists)
+                    .disabled(!model.hasChanges || !model.hasIdentity)
             } else {
                 Button("Set Up iPhone…") { settingUp = true }
                     .buttonStyle(.borderedProminent)
@@ -108,17 +104,17 @@ struct DeviceBar: View {
     }
 
     private var title: String {
-        guard Cfgutil.isInstalled else { return "Apple Configurator’s tools are missing" }
+        guard model.toolsInstalled else { return "Apple Configurator’s tools are missing" }
         guard let device = model.device else { return "No iPhone connected" }
         return device.name
     }
 
     private var subtitle: String {
-        guard Cfgutil.isInstalled else { return "Install Apple Configurator, then choose Install Automation Tools." }
-        guard let device = model.device else { return "Plug in your spare iPhone with a cable." }
+        guard model.toolsInstalled else { return "Click Set Up iPhone… and Stasis shows you how to install them." }
+        guard let device = model.device else { return "Plug in your iPhone with a cable." }
         let base = "iOS \(device.osVersion)"
         if !model.isOurs(device) { return "\(base) · not set up by this Mac yet" }
-        if device.stasisProfiles.isEmpty { return "\(base) · ready to lock" }
+        if device.stasisProfiles.isEmpty { return "\(base) · linked, limits off" }
         return model.hasChanges ? "\(base) · locked · you have changes to apply" : "\(base) · locked"
     }
 }
@@ -126,6 +122,8 @@ struct DeviceBar: View {
 /// The moment the phone is done: calm, and the one thing to write down.
 struct LockedView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(AppModel.self) private var model
+    @State private var backingUp = false
     let summary: AppModel.LockedSummary
     @State private var appeared = false
     @State private var savedTo: String?
@@ -151,27 +149,36 @@ struct LockedView: View {
                 VStack(spacing: 8) {
                     Text("Emergency access code").font(.caption).foregroundStyle(.secondary)
                     Text(code).font(.system(.title, design: .monospaced).weight(.medium)).textSelection(.enabled)
-                    Text("Write it on your Stasis card and keep it somewhere safe. Applying again makes a new one.")
+                    Text("Print your Stasis card, or write the code down, and keep it somewhere safe. Applying again makes a new one.")
                         .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                    if let savedTo {
-                        Label("Saved to \(savedTo)", systemImage: "checkmark.icloud").font(.caption).foregroundStyle(.secondary)
-                    } else {
-                        Button("Save Code to iCloud Drive", systemImage: "icloud.and.arrow.up") { save(code) }
-                            .controlSize(.small)
-                            .disabled(!EmergencyCodeFile.iCloudAvailable)
-                            .help(EmergencyCodeFile.iCloudAvailable ? "Saves a text file to iCloud Drive › Stasis." : "iCloud Drive isn’t turned on for this Mac.")
+                    HStack(spacing: 10) {
+                        Button("Print Card…", systemImage: "printer") { CardPrinter.print(code: code, deviceName: summary.deviceName) }
+                        if let savedTo {
+                            Label("Saved to \(savedTo)", systemImage: "checkmark.icloud").font(.caption).foregroundStyle(.secondary)
+                        } else {
+                            Button("Save to iCloud Drive", systemImage: "icloud.and.arrow.up") { save(code) }
+                                .disabled(!EmergencyCodeFile.iCloudAvailable)
+                                .help(EmergencyCodeFile.iCloudAvailable ? "Saves a text file to iCloud Drive › Stasis." : "iCloud Drive isn’t turned on for this Mac.")
+                        }
                     }
+                    .controlSize(.small)
                     if let saveError { Text(saveError).font(.caption).foregroundStyle(.red) }
                 }
                 .padding(18)
                 .frame(maxWidth: .infinity)
                 .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
+            if !model.identityBackedUp {
+                Callout(.caution, "Back up your Stasis key. If this Mac is ever lost, the backup lets another Mac change the iPhone without erasing it.")
+                Button("Back Up Stasis Key…") { backingUp = true }
+            }
+            Text("You can unplug your iPhone now.").foregroundStyle(.secondary)
             Button("Done") { dismiss() }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
         }
         .padding(32)
         .frame(width: 440)
         .onAppear { withAnimation(.spring(duration: 0.6, bounce: 0.3)) { appeared = true } }
+        .sheet(isPresented: $backingUp) { IdentityBackupSheet(mode: .backup) }
     }
 
     private func save(_ code: String) {

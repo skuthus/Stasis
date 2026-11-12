@@ -1,26 +1,23 @@
 # Stasis
 
-Turn a spare iPhone into a dumb phone that can't be talked out of it.
+Turn your iPhone into a dumb phone that can't be talked out of it.
 
-Stasis is a self-serve kit, not a hosted service:
+Stasis is a self-serve kit, not a hosted service. Everything runs on your Mac:
 
-- **Mac picker app**: choose the apps you keep, arrange the home screen, pick the lockdown switches.
-- **Configurator profiles**: generated from your picks, installed on a supervised iPhone over USB. App allowlist, a starting home screen you can rearrange, no App Store, profile can't be removed on-device.
-- **Companion iPhone app** (optional): minimal front end plus "earned" apps unlocked on a schedule via Screen Time.
+- **Stasis for Mac**: pick the apps you keep (or start from a bundle), set how much web is reachable, arrange where icons start, and lock the phone over USB.
+- **Configurator profiles** underneath: an app allowlist or blocklist, web limits, a locked App Store, and profiles that can't be removed on the phone. Emergency web access comes from a code on a printed card.
 
-Status: M1. StasisKit and the `stasis` command-line tool work on a real phone. See `docs/PLAN.md`.
+Read the [guide](docs/GUIDE.md) to set up a phone. The plan and test findings are in [docs/PLAN.md](docs/PLAN.md).
 
-## Try it
+Status: M3. The Mac app sets up, locks, and changes a real iPhone end to end.
 
-Needs Apple Configurator with its Automation Tools (`cfgutil`), a supervised iPhone, and the Stasis supervision identity in `~/.stasis/`.
+## Build
+
+Needs Xcode 16 or later and Apple Configurator's Automation Tools (`cfgutil`).
 
 ```
 swift build
-.build/debug/stasis bundles                        # starter bundles
-.build/debug/stasis init --bundle essentials my.stasis
-.build/debug/stasis build my.stasis                # write profiles only
-.build/debug/stasis apply my.stasis                # lock the connected iPhone
-.build/debug/stasis status
-.build/debug/stasis release                        # remove every Stasis profile
 swift test
+Scripts/build-app.sh            # dist/Stasis.app (Developer ID signed when available)
+.build/debug/stasis --help      # the command-line tool
 ```
