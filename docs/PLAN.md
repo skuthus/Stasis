@@ -103,8 +103,8 @@ Emergency SOS and emergency calls always work regardless; the setup screen says 
 | **M1** | StasisKit + CLI ✅ (2026-11-12; see `spike/m1/NOTES.md`) | `stasis apply` locks the phone from a JSON file |
 | **M2** | Mac app MVP ✅ (2026-11-12; app in `Sources/StasisMac`, build with `Scripts/build-app.sh`) | Pick, arrange, supervise, lock without the terminal |
 | **M3** | Polish ✅ (2026-11-12; user guide in `docs/GUIDE.md`) | Bundles, personal touches, card, edit/re-lock, release, identity backup, docs, guided welcome / setup / stopping for non-technical users |
-| **M4** | Public release | Notarized DMG, site |
-| **M5** | Companion app (maybe) | Only if a clear v1.x reason appears |
+| **M4** | Companion app (maybe) | Decided either way; built only if a clear reason appears. First candidate: a free text-list launcher widget; the spike shows direct launches for Apple apps and for apps with universal links, a black-screen bounce for the rest (see `spike/launcher/NOTES.md`) |
+| **M5** | Public release (always last) | Notarized DMG, site |
 
 ## M0 checklist
 
