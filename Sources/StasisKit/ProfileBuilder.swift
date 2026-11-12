@@ -19,6 +19,8 @@ public struct BuildResult {
     public let emergencyCode: String?
     /// The home screen as it will appear: Dock, then pages (folders as "Folder:Name").
     public let layout: (dock: [String], pages: [[String]])?
+    /// The starting arrangement Stasis sends with `set-icon-layout`. Nil in remove mode.
+    public let homeScreen: ProfileBuilder.Layout?
     public let warnings: [String]
 }
 
@@ -31,13 +33,9 @@ public enum ProfileBuilder {
         var warnings: [String] = []
         let layout = homeScreenLayout(config, warnings: &warnings)
 
+        // The home screen is the user's to arrange, so it isn't locked with a layout payload:
+        // Stasis sends a starting arrangement instead (`Layout.iconLayoutJSON`).
         var core: [[String: Any]] = [restrictions(config)]
-        if let layout {
-            core.append(payload("com.apple.homescreenlayout", "Home Screen", [
-                "Dock": layout.dock.map(icon),
-                "Pages": layout.pages.map { $0.map(icon) },
-            ]))
-        }
         if config.touches.quietBadges {
             let settings = quietApps(config).map {
                 ["BundleIdentifier": $0, "NotificationsEnabled": true, "BadgesEnabled": false] as [String: Any]
@@ -50,7 +48,7 @@ public enum ProfileBuilder {
 
         var profiles = [profile(
             coreID, "Stasis · Core",
-            "Keeps this iPhone simple: which apps are here, where they sit, and quiet notifications. "
+            "Keeps this iPhone simple: which apps are here, and quiet notifications. "
                 + "Only the Mac that set up Stasis can change it.",
             core, removable: false)]
 
@@ -73,6 +71,7 @@ public enum ProfileBuilder {
         return BuildResult(
             profiles: profiles, emergencyCode: code,
             layout: layout.map { ($0.dock.map(describe), $0.pages.map { $0.map(describe) }) },
+            homeScreen: layout.map { Layout(dock: $0.dock, pages: $0.pages) },
             warnings: warnings)
     }
 
@@ -128,6 +127,9 @@ public enum ProfileBuilder {
             keys["blockedAppBundleIDs"] = config.apps.uniqued()
             keys["allowAppInstallation"] = false
         }
+        // Without the App Store the phone can't get a deleted app back, so deleting waits for the Mac.
+        // Moving icons and "Remove from Home Screen" still work.
+        if keys["allowAppInstallation"] as? Bool == false { keys["allowAppRemoval"] = false }
         return payload("com.apple.applicationaccess", "Apps", keys)
     }
 
@@ -154,6 +156,18 @@ public enum ProfileBuilder {
     public struct Layout: Equatable, Sendable {
         public let dock: [Icon]
         public let pages: [[Icon]]
+
+        /// The file `cfgutil set-icon-layout` reads: the Dock, then each page.
+        /// A folder is an array starting with its name. Empty pages stay (Dock only).
+        public func iconLayoutJSON() throws -> Data {
+            func entry(_ icon: Icon) -> Any {
+                switch icon {
+                case .app(let id): id
+                case .folder(let name, let apps): [name] + apps
+                }
+            }
+            return try JSONSerialization.data(withJSONObject: ([dock] + pages).map { $0.map(entry) })
+        }
     }
 
     /// The home screen a config produces, exactly as the phone will show it. Nil in remove mode.
@@ -198,15 +212,6 @@ public enum ProfileBuilder {
         if pages.isEmpty { pages = [[]] }
         pages[pages.count - 1] += rest
         return (dock.map(Icon.app), pages.filter { !$0.isEmpty }.map { $0.map(Icon.app) })
-    }
-
-    static func icon(_ icon: Icon) -> [String: Any] {
-        switch icon {
-        case .app(let id):
-            ["Type": "Application", "BundleID": id]
-        case .folder(let name, let apps):
-            ["Type": "Folder", "DisplayName": name, "Pages": [apps.map { ["Type": "Application", "BundleID": $0] }]]
-        }
     }
 
     static func describe(_ icon: Icon) -> String {

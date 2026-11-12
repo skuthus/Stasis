@@ -140,6 +140,13 @@ struct LockedView: View {
             Text("\(summary.deviceName) is ready.").font(.title2.weight(.semibold))
             Text("Only what you chose is on it now. Enjoy the quiet.")
                 .foregroundStyle(.secondary)
+            Label {
+                Text("One last touch: swipe right on the first home screen page to see your widgets, then long-press to remove any you don’t want. iOS doesn’t let Stasis clear them for you.")
+            } icon: {
+                Image(systemName: "widget.small")
+            }
+            .font(.callout).foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
             if let code = summary.emergencyCode {
                 VStack(spacing: 8) {
                     Text("Emergency access code").font(.caption).foregroundStyle(.secondary)

@@ -5,12 +5,15 @@ public struct ApplyResult {
     public let build: BuildResult
     public let installed: [String]
     public let removed: [String]
+    public let arranged: Bool
 }
 
 /// Puts a config on the connected, supervised iPhone: installs Core (and Web) and removes any
 /// other Stasis profile, so applying again always leaves exactly what the config describes.
+/// With `arrange`, it also sends the config's home screen as a starting arrangement; leave it off
+/// to keep however the user has arranged the phone since.
 public enum Applier {
-    public static func apply(_ config: StasisConfig, with cfgutil: Cfgutil) throws -> ApplyResult {
+    public static func apply(_ config: StasisConfig, with cfgutil: Cfgutil, arrange: Bool = true) throws -> ApplyResult {
         let device = try cfgutil.requireDevice()
         guard device.isSupervised else { throw ApplyError.notSupervised(device.name) }
 
@@ -28,7 +31,16 @@ public enum Applier {
         let stale = device.stasisProfiles.map(\.identifier).filter { !wanted.contains($0) }
         try cfgutil.remove(stale)
         try cfgutil.install(urls)
-        return ApplyResult(device: device, build: build, installed: build.profiles.map(\.displayName), removed: stale)
+
+        var arranged = false
+        if arrange, let home = build.homeScreen {
+            let file = folder.appending(path: "layout.json")
+            try home.iconLayoutJSON().write(to: file)
+            try cfgutil.setIconLayout(file)
+            arranged = true
+        }
+        return ApplyResult(
+            device: device, build: build, installed: build.profiles.map(\.displayName), removed: stale, arranged: arranged)
     }
 
     /// Removes every Stasis profile, restoring the full phone.

@@ -29,7 +29,18 @@ func ids(_ items: Any?) -> [String] {
 
     @Test func keepingAppStoreLeavesInstallsOn() {
         let result = ProfileBuilder.build(StasisConfig(name: "t", mode: .keep, apps: [phone, Catalog.appStore]))
-        #expect(payload(result.profiles[0], "com.apple.applicationaccess")!["allowAppInstallation"] == nil)
+        let apps = payload(result.profiles[0], "com.apple.applicationaccess")!
+        #expect(apps["allowAppInstallation"] == nil)
+        #expect(apps["allowAppRemoval"] == nil)
+    }
+
+    @Test func deletingAppsOffWhileAppStoreIsLocked() {
+        for config in [
+            StasisConfig(name: "t", mode: .keep, apps: [phone]),
+            StasisConfig(name: "t", mode: .remove, apps: ["com.burbn.instagram"]),
+        ] {
+            #expect(payload(ProfileBuilder.build(config).profiles[0], "com.apple.applicationaccess")!["allowAppRemoval"] as? Bool == false)
+        }
     }
 
     @Test func removeModeBlocksAppsAndLocksAppStore() {
@@ -59,8 +70,16 @@ func ids(_ items: Any?) -> [String] {
 }
 
 @Suite struct HomeScreenLayout {
-    func layout(_ config: StasisConfig) -> [String: Any] {
-        payload(ProfileBuilder.build(config).profiles[0], "com.apple.homescreenlayout")!
+    /// The `set-icon-layout` file: Dock, then pages; a folder is [name, apps...].
+    func layout(_ config: StasisConfig) -> [[Any]] {
+        let data = try! ProfileBuilder.build(config).homeScreen!.iconLayoutJSON()
+        return try! JSONSerialization.jsonObject(with: data) as! [[Any]]
+    }
+
+    @Test func coreNeverLocksTheHomeScreen() {
+        let config = StasisConfig(
+            name: "t", mode: .keep, apps: [phone, messages], homeScreen: HomeScreen(dock: [phone, messages]))
+        #expect(payload(ProfileBuilder.build(config).profiles[0], "com.apple.homescreenlayout") == nil)
     }
 
     @Test func everyVisibleAppIsPlaced() {
@@ -68,13 +87,13 @@ func ids(_ items: Any?) -> [String] {
             name: "t", mode: .keep, apps: [phone, messages, clock, maps, notes],
             homeScreen: HomeScreen(dock: [phone, messages], pages: [[maps]]), web: Web(level: .open))
         let l = layout(config)
-        #expect(ids(l["Dock"]) == [phone, messages])
-        #expect((l["Pages"] as! [Any]).map(ids) == [[maps, clock, notes, settings, safari]])
+        #expect(l[0] as? [String] == [phone, messages])
+        #expect(l.dropFirst().map { $0 as? [String] } == [[maps, clock, notes, settings, safari]])
     }
 
     @Test func safariLeftOffWhenWebIsOff() {
         let l = layout(StasisConfig(name: "t", mode: .keep, apps: [phone, clock], web: Web(level: .off)))
-        let everything = ids(l["Dock"]) + (l["Pages"] as! [Any]).flatMap(ids)
+        let everything = l.flatMap { $0 as! [String] }
         #expect(!everything.contains(safari))
         #expect(everything.contains(settings))
     }
@@ -83,21 +102,22 @@ func ids(_ items: Any?) -> [String] {
         let config = StasisConfig(
             name: "t", mode: .keep, apps: [phone, messages, clock],
             homeScreen: HomeScreen(dock: [phone, messages], dockOnly: true))
-        let pages = layout(config)["Pages"] as! [[[String: Any]]]
-        #expect(pages.count == 2)
-        #expect(pages[0].isEmpty)
-        #expect(pages[1][0]["Type"] as? String == "Folder")
-        let folderApps = (pages[1][0]["Pages"] as! [[[String: Any]]])[0].map { $0["BundleID"] as! String }
-        #expect(folderApps == [clock, settings])
+        let l = layout(config)
+        #expect(l.count == 3)
+        #expect(l[1].isEmpty)
+        #expect(l[2].first as? [String] == ["More", clock, settings])
     }
 
     @Test func dockCapsAtFourAndIgnoresUnkeptApps() {
         let config = StasisConfig(
             name: "t", mode: .keep, apps: [phone, messages, clock, maps, notes],
             homeScreen: HomeScreen(dock: [phone, "com.apple.news", messages, clock, maps, notes]))
-        let result = ProfileBuilder.build(config)
-        #expect(ids(payload(result.profiles[0], "com.apple.homescreenlayout")!["Dock"]) == [phone, messages, clock, maps])
-        #expect(!result.warnings.isEmpty)
+        #expect(layout(config)[0] as? [String] == [phone, messages, clock, maps])
+        #expect(!ProfileBuilder.build(config).warnings.isEmpty)
+    }
+
+    @Test func removeModeLeavesTheArrangementAlone() {
+        #expect(ProfileBuilder.build(StasisConfig(name: "t", mode: .remove, apps: [clock])).homeScreen == nil)
     }
 }
 

@@ -45,3 +45,9 @@ cfgutil -C stasis.cert.der -K stasis.key.der prepare \
 - Stasis now pairs right after `prepare`, and the app re-pairs automatically whenever a query reports pairing prohibited.
 - **Web Clip payload type is `com.apple.webClip.managed`**, not `com.apple.webClip`. With the wrong type, iOS installs the profile and silently ignores the payload: no icon anywhere, even with nothing else restricting the phone. Lost a few test rounds ruling out the allowlist, the fixed layout, and Safari being off before checking Apple's schema. Lesson: check payload types against apple/device-management first.
 - Link style: `https://apps.apple.com/app/id…` opens the App Store directly from a Web Clip; `itms-apps://` doesn't.
+
+## Home screen without the lock (2026-11-12)
+
+- Removing the `com.apple.homescreenlayout` payload makes iOS go back to its own saved arrangement, not the one the payload set.
+- `cfgutil -C -K set-icon-layout <file.json>` arranges the home screen with no profile: the file is the `get-icon-layout` format (Dock, then pages; a folder is `[name, apps...]`). It took the exact arrangement, and kept an empty page one for the Dock-only look (iOS split the folder into pages of 9).
+- So Stasis sends the arrangement once and leaves it the user's. Core no longer carries a layout payload.

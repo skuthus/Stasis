@@ -107,10 +107,16 @@ final class AppModel {
         return ok
     }
 
+    /// Sends the Mac's arrangement only when it changed here, so applying other edits
+    /// doesn't undo how the user has arranged the phone since.
+    private var arrangementChanged: Bool {
+        device?.stasisProfiles.isEmpty ?? true || ProfileBuilder.layout(for: config) != lastApplied.flatMap(ProfileBuilder.layout(for:))
+    }
+
     func apply() async {
-        let cfgutil = self.cfgutil, config = self.config
+        let cfgutil = self.cfgutil, config = self.config, arrange = arrangementChanged
         guard let (code, name) = await perform("Locking iPhone…", {
-            let result = try Applier.apply(config, with: cfgutil)
+            let result = try Applier.apply(config, with: cfgutil, arrange: arrange)
             return (result.build.emergencyCode, result.device.name)
         }) else { return }
         lastApplied = config
@@ -136,7 +142,7 @@ final class AppModel {
     /// The final `apply()` closes it again.
     func openForInstalls() async {
         let cfgutil = self.cfgutil, open = config.openedForInstalls()
-        _ = await perform("Opening the App Store…") { _ = try Applier.apply(open, with: cfgutil) }
+        _ = await perform("Opening the App Store…") { _ = try Applier.apply(open, with: cfgutil, arrange: false) }
         await refreshDevice()
     }
 

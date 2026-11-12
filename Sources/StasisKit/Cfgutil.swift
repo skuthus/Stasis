@@ -113,6 +113,11 @@ public struct Cfgutil: Sendable {
         try run(["install-profile"] + profiles.map(\.path), needsIdentity: true)
     }
 
+    /// Arranges the home screen without locking it; the user can rearrange freely afterwards.
+    public func setIconLayout(_ file: URL) throws {
+        try run(["set-icon-layout", file.path], needsIdentity: true)
+    }
+
     public func remove(_ identifiers: [String]) throws {
         guard !identifiers.isEmpty else { return }
         try run(["remove-profile"] + identifiers, needsIdentity: true)

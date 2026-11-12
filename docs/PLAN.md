@@ -15,7 +15,7 @@ Turn a spare iPhone into a dumb phone that stays that way.
 
 - **Config model:** the user's choices as a `.stasis` JSON file (kept apps, home screen layout, web level, switches, bundle it started from).
 - **Profile generator:** config to `.mobileconfig`. Two profiles:
-  - **Stasis · Core** (not removable on-device): app allowlist or blocklist, fixed home screen layout, App Store, App Clips off, notifications, lock screen footnote, Siri/Spotlight web results, other switches.
+  - **Stasis · Core** (not removable on-device): app allowlist or blocklist, App Store, App Clips off, notifications, lock screen footnote, Siri/Spotlight web results, other switches.
   - **Stasis · Web** (removable only with the emergency code): Safari on/off, web content filter.
   - Plus a **setup profile** (App Store still open) used during installation.
 - **App catalog:** curated built-in app bundle IDs; App Store search via the iTunes Search API (name, icon, bundle ID); per-app sign-in domain groups (Google, Microsoft, Apple, Okta, ...).
@@ -32,7 +32,7 @@ Turn a spare iPhone into a dumb phone that stays that way.
 - **Preflight:** Configurator and Automation Tools installed, phone connected and trusted, erase warning. Find My: either turn it off just before the erase, or be ready to unlock on the phone with its passcode or Apple ID when Prepare pauses at Activation Lock. **Find My stays on afterwards**: the setup checklist includes signing in and confirming Find My is on.
 - **Bundles:** pick a starting point, then edit freely.
 - **Picker:** built-in apps as toggles, App Store search. Kept or gone.
-- **Home screen arranger:** drag-and-drop grid and Dock, with a live preview using real icons. Every kept app must be placed (iOS appends unplaced apps to the end). Dock-only option = empty page one + a folder on page two.
+- **Home screen arranger:** drag-and-drop grid and Dock, with a live preview using real icons. Every kept app must be placed (iOS appends unplaced apps to the end). Dock-only option = empty page one + a folder on page two. Widgets in the Today View can't be cleared by profile (only `allowLockScreenTodayView` exists, for the lock screen), so the lock screen popup tells the user to remove unwanted ones by hand. **Not locked** (decided 2026-11-12): the arrangement is sent with `cfgutil set-icon-layout` as a starting point, and the phone stays free to rearrange, add widgets and tint icons. The Mac sends it again only when the arrangement changes there.
 - **Web section:** level picker and emergency access setting (below).
 - **Personal touches:** device name, lock screen footnote, supervising organization name, optional wallpaper from a Stasis set. Wallpaper is never locked; the user can always change it on the phone.
 - **Setup wizard:** supervise (skipping Setup Assistant panes), install setup profile, install-apps checklist, guided steps, lock. Locking should feel like a small ceremony, not a progress bar.
@@ -134,7 +134,7 @@ Emergency SOS and emergency calls always work regardless; the setup screen says 
 - [x] Lock screen footnote
 - [x] ~~Wallpaper via Configurator~~ Dropped: wallpaper stays the user's to change, never restricted
 - [x] Badges removed via notification settings, Settings included (third-party apps unproven)
-- [ ] Tinted icons survive the fixed layout
+- [ ] Tinted icons (now the user's to set, since the layout isn't locked)
 
 ## Open questions
 

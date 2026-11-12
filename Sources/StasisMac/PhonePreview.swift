@@ -126,7 +126,9 @@ struct PhonePreview: View {
                 set: { on in withAnimation(.snappy) { model.setDockOnly(on); page = 0 } }))
                 .toggleStyle(.switch).controlSize(.small)
                 .disabled(model.config.mode == .remove)
-            Text("Drag icons to rearrange").font(.caption).foregroundStyle(.secondary)
+            Text("Drag to set where icons start")
+                .font(.caption).foregroundStyle(.secondary)
+                .help("This is where icons start. The phone stays free to rearrange, add widgets, and tint icons. Changing it here sends it again.")
         }
     }
 

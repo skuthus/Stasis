@@ -164,7 +164,7 @@ struct SetupFlow: View {
     private var lock: some View {
         Group {
             Text("Ready to lock").font(.title2.weight(.semibold))
-            Text("Stasis puts \(model.config.name) on the phone: only your apps, arranged the way you set them, with the web \(webSummary).")
+            Text("Stasis puts \(model.config.name) on the phone: only your apps, starting where you placed them, with the web \(webSummary).")
                 .foregroundStyle(.secondary)
             Text("You can change anything later from this Mac.").foregroundStyle(.secondary)
         }

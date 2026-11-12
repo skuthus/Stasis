@@ -104,16 +104,20 @@ extension Stasis {
 
         @OptionGroup var options: ConfigOptions
 
+        @Flag(help: "Leave the phone's home screen arrangement as it is.")
+        var keepArrangement = false
+
         func run() throws {
             let config = try options.load()
             let identity = Identity.standard
             guard identity.exists else {
                 throw ValidationError("No supervision identity in \(Identity.directory.path).")
             }
-            let result = try Applier.apply(config, with: Cfgutil(identity: identity))
+            let result = try Applier.apply(config, with: Cfgutil(identity: identity), arrange: !keepArrangement)
             print("Applied \(config.name) to \(result.device.name) (iOS \(result.device.osVersion)).")
             for name in result.installed { print("  installed \(name)") }
             for id in result.removed { print("  removed \(id)") }
+            if result.arranged { print("  arranged the home screen (the phone can rearrange it freely)") }
             summarize(result.build)
             if let code = result.build.emergencyCode {
                 let file = Identity.directory.appending(path: "emergency-code.txt")
