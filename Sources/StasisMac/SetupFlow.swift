@@ -142,7 +142,7 @@ struct SetupFlow: View {
 
     private var otherApps: [String] {
         model.config.mode == .keep
-            ? model.config.apps.filter { id in !Catalog.builtIns.contains { $0.bundleID == id } }
+            ? model.config.apps.filter { !Catalog.isBuiltIn($0) }
             : []
     }
 
@@ -185,8 +185,8 @@ struct SetupFlow: View {
                         .font(.callout)
                         .padding(.leading, 6)
                     }
-                    if model.phoneLocked {
-                        StatusLine(.warning, "Your iPhone locked itself. Unlock it so Stasis can update the Get icons.")
+                    if let wait = model.phoneWait {
+                        StatusLine(.warning, wait.hint)
                     } else if !remaining.isEmpty {
                         StatusLine(.warning, "\(remaining.count) of your apps aren’t installed yet. You can lock now and add them later with **Apply Changes**.")
                     }
@@ -285,11 +285,14 @@ struct SetupFlow: View {
 
     /// Watches installs and keeps one "Get" icon per app still missing, once the phone is past setup.
     private func followInstalls() async {
-        while !Task.isCancelled, step == .phone, phoneDone.contains(.homeScreen) {
+        func watching() -> Bool { !Task.isCancelled && step == .phone && phoneDone.contains(.homeScreen) }
+        while watching() {
             installed = await model.installedApps()
             let remaining = otherApps.filter { !installed.contains($0) }
-            if remaining != shortcutsFor, await model.updateSetupIcons(await infos.setupApps(for: remaining)) {
-                shortcutsFor = remaining
+            if remaining != shortcutsFor {
+                let shortcuts = await infos.setupApps(for: remaining)
+                // Re-check after the waits: moving on to Lock must not race an icon update.
+                if watching(), await model.updateSetupIcons(shortcuts) { shortcutsFor = remaining }
             }
             try? await Task.sleep(for: .seconds(4))
         }

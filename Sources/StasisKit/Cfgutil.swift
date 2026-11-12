@@ -29,6 +29,8 @@ public enum CfgutilError: Error, CustomStringConvertible {
     case needsIdentity
     /// The phone answered "NotNow": it's locked, and profiles only install while it's unlocked.
     case phoneLocked
+    /// Another app, usually Apple Configurator, has the phone open. It clears when that app lets go.
+    case deviceBusy
 
     public var description: String {
         switch self {
@@ -38,12 +40,14 @@ public enum CfgutilError: Error, CustomStringConvertible {
         case .noDevice: "No iPhone connected. Plug it in, unlock it, and tap Trust if asked."
         case .needsIdentity: "No supervision identity."
         case .phoneLocked: "Your iPhone is locked. Unlock it, and keep it unlocked while Stasis works."
+        case .deviceBusy: "Another app is using your iPhone. Quit Apple Configurator, then try again."
         }
     }
 }
 
 /// Thin wrapper over Apple Configurator's command-line tool.
 public struct Cfgutil: Sendable {
+    private static let turn = NSLock()
     public static let defaultExecutable = URL(filePath: "/usr/local/bin/cfgutil")
 
     public var executable = defaultExecutable
@@ -223,12 +227,17 @@ public struct Cfgutil: Sendable {
         let out = Pipe()
         process.standardOutput = out
         process.standardError = mergeErrors ? out : FileHandle.nullDevice
-        try process.run()
-        let data = out.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
+        // The phone serves one cfgutil at a time and refuses the rest as "already in use", so calls take turns.
+        let data = try Self.turn.withLock {
+            try process.run()
+            let data = out.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            return data
+        }
         guard process.terminationStatus == 0 || !checkStatus else {
             let text = String(decoding: data, as: UTF8.self)
             if text.contains("(NotNow)") { throw CfgutilError.phoneLocked }
+            if text.contains("already in use") { throw CfgutilError.deviceBusy }
             let message = text.split(separator: "\n").first { $0.contains("error:") }.map(String.init) ?? text
             throw CfgutilError.failed(message.trimmingCharacters(in: .whitespacesAndNewlines))
         }

@@ -18,7 +18,7 @@ final class AppInfoStore {
     private let country = Locale.current.region?.identifier.lowercased() ?? "us"
 
     func name(_ id: String) -> String {
-        Catalog.builtIns.contains { $0.bundleID == id } ? Catalog.name(for: id) : infos[id]?.name ?? Catalog.name(for: id)
+        Catalog.isBuiltIn(id) ? Catalog.name(for: id) : infos[id]?.name ?? Catalog.name(for: id)
     }
 
     func icon(_ id: String) -> URL? { infos[id]?.icon }

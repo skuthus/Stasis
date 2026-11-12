@@ -10,6 +10,7 @@ struct InstallAppsSheet: View {
     @State private var installed: Set<String> = []
     @State private var shortcutsFor: [String]?
     @State private var ready = false
+    @State private var finishing = false
 
     private var remaining: [String] { apps.filter { !installed.contains($0) } }
 
@@ -29,8 +30,8 @@ struct InstallAppsSheet: View {
                         .foregroundStyle(installed.contains(id) ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
                 }
             }
-            if model.phoneLocked {
-                StatusLine(.warning, "Your iPhone locked itself. Unlock it so Stasis can update the Get icons.")
+            if let wait = model.phoneWait {
+                StatusLine(.warning, wait.hint)
             }
             Spacer(minLength: 0)
             HStack {
@@ -55,10 +56,12 @@ struct InstallAppsSheet: View {
         infos.load(apps)
         await model.openForInstalls()
         ready = true
-        while !Task.isCancelled {
+        while !Task.isCancelled, !finishing {
             installed = await model.installedApps()
-            if remaining != shortcutsFor, await model.updateSetupIcons(await infos.setupApps(for: remaining)) {
-                shortcutsFor = remaining
+            if remaining != shortcutsFor {
+                let shortcuts = await infos.setupApps(for: remaining)
+                // Re-check after the waits: finishing must not race an icon update.
+                if !Task.isCancelled, !finishing, await model.updateSetupIcons(shortcuts) { shortcutsFor = remaining }
             }
             try? await Task.sleep(for: .seconds(4))
         }
@@ -66,6 +69,7 @@ struct InstallAppsSheet: View {
 
     /// Applying the real config removes the App Store and the shortcuts together.
     private func finish() async {
+        finishing = true
         await model.apply()
         dismiss()
     }

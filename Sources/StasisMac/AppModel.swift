@@ -22,8 +22,10 @@ final class AppModel {
         didSet { UserDefaults.standard.set(identityBackedUp, forKey: "identityBackedUp") }
     }
     var identitySheet: IdentitySheet?
-    /// The last install found the phone locked; cleared when one gets through.
-    private(set) var phoneLocked = false
+    /// Why the last Get-icon update had to wait (locked phone, or another app holding it); cleared when one gets through.
+    private(set) var phoneWait: PhoneWait?
+
+    enum PhoneWait { case locked, busy }
     /// Apple Configurator's command-line tools, rechecked while polling so setup notices the install.
     private(set) var toolsInstalled = Cfgutil.isInstalled
     /// The welcome walkthrough, shown once on first launch and from the Help menu.
@@ -185,8 +187,7 @@ final class AppModel {
     /// App Store apps in the config that aren't on the phone yet.
     var storeApps: [String] {
         guard config.mode == .keep else { return [] }
-        let builtIn = Set(Catalog.builtIns.map(\.bundleID))
-        return config.apps.filter { !builtIn.contains($0) }
+        return config.apps.filter { !Catalog.isBuiltIn($0) }
     }
 
     func missingApps() async -> [String] {
@@ -226,9 +227,11 @@ final class AppModel {
 
     /// Keeps the temporary "Get …" icons matching the apps still to install; removes them when none are left.
     /// Returns false when the update didn't happen, so callers try again on their next pass.
-    /// A locked phone isn't an error here, just a wait: `phoneLocked` asks the person to unlock it.
+    /// A locked or busy phone isn't an error here, just a wait: `phoneWait` says what to do.
+    /// Never runs alongside other phone work, so it can't put the icons back while locking removes them.
     @discardableResult
     func updateSetupIcons(_ apps: [ProfileBuilder.SetupApp]) async -> Bool {
+        guard busy == nil else { return false }
         let cfgutil = self.cfgutil
         let work: @Sendable () throws -> Void
         if apps.isEmpty {
@@ -247,9 +250,12 @@ final class AppModel {
         defer { busy = nil }
         do {
             try await Task.detached(operation: work).value
-            phoneLocked = false
+            phoneWait = nil
         } catch CfgutilError.phoneLocked {
-            phoneLocked = true
+            phoneWait = .locked
+            return false
+        } catch CfgutilError.deviceBusy {
+            phoneWait = .busy
             return false
         } catch {
             self.error = String(describing: error)

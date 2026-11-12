@@ -261,3 +261,12 @@ struct EraseSteps: View {
         ])
     }
 }
+
+extension AppModel.PhoneWait {
+    var hint: LocalizedStringKey {
+        switch self {
+        case .locked: "Your iPhone locked itself. Unlock it so Stasis can update the Get icons."
+        case .busy: "Apple Configurator is using your iPhone. Quit Apple Configurator so Stasis can update the Get icons."
+        }
+    }
+}

@@ -76,8 +76,7 @@ struct AppsSection: View {
     }
 
     private var otherApps: [String] {
-        let builtIn = Set(Catalog.builtIns.map(\.bundleID))
-        return model.config.apps.filter { !builtIn.contains($0) }
+        model.config.apps.filter { !Catalog.isBuiltIn($0) }
     }
 
     var body: some View {
@@ -122,7 +121,8 @@ struct AppsSection: View {
                 TextField("Search the App Store", text: $query)
                     .onSubmit { Task { await search() } }
                 if searching { ProgressView().controlSize(.small) }
-                ForEach(results.filter { !model.config.apps.contains($0.bundleID) }, id: \.bundleID) { info in
+                // Apple's own apps show up in search too; they're toggles above, never downloads.
+                ForEach(results.filter { !Catalog.isBuiltIn($0.bundleID) && !model.config.apps.contains($0.bundleID) }, id: \.bundleID) { info in
                     HStack {
                         Label {
                             VStack(alignment: .leading) {

@@ -242,3 +242,17 @@ func ids(_ items: Any?) -> [String] {
         #expect(open.openedForInstalls().web == open.web)
     }
 }
+
+@Suite struct BuiltInApps {
+    /// Preinstalled apps that are also on the App Store must never become Get icons.
+    @Test func preinstalledAppsOnTheAppStoreAreBuiltIn() {
+        for id in ["com.apple.Passwords", "com.apple.games", "com.apple.Preview", "com.apple.journal"] {
+            #expect(Catalog.isBuiltIn(id), "\(id)")
+        }
+        #expect(!Catalog.isBuiltIn("com.apple.Keynote"))
+    }
+
+    @Test func noDuplicates() {
+        #expect(Set(Catalog.builtIns.map(\.bundleID)).count == Catalog.builtIns.count)
+    }
+}
