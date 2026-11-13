@@ -1,3 +1,5 @@
+import Foundation
+
 /// Built-in iOS apps Stasis knows about, by bundle ID.
 public enum Catalog {
     public struct App: Sendable, Hashable {
@@ -80,11 +82,40 @@ public enum Catalog {
         App(bundleID: "xyz.blueskyweb.app", name: "Bluesky"),
     ]
 
+    /// Stasis's own iPhone apps, offered in the picker alongside Apple's. One without an App Store ID
+    /// isn't released yet: it can be kept, but there's nothing to download, so it gets no Get icon.
+    public struct Companion: Sendable, Hashable {
+        public let bundleID: String
+        public let name: String
+        public let summary: String
+        public let storeID: Int?
+
+        /// Bundled with Stasis, since the App Store lookup can't find an unreleased app.
+        public var icon: URL? {
+            Bundles.resources.url(forResource: bundleID, withExtension: "png", subdirectory: "Companions")
+        }
+    }
+
+    public static let companions: [Companion] = [
+        Companion(bundleID: "com.skylerschoos.stasis.launcher", name: "Stasis Launcher",
+                  summary: "A Home Screen widget that lists your apps by name.", storeID: nil),
+    ]
+
+    private static let companionsByID = Dictionary(uniqueKeysWithValues: companions.map { ($0.bundleID, $0) })
+
+    public static func companion(_ bundleID: String) -> Companion? { companionsByID[bundleID] }
+
+    /// Kept apps the phone gets from the App Store: not built in, and not an unreleased companion.
+    public static func isDownload(_ bundleID: String) -> Bool {
+        !isBuiltIn(bundleID) && (companion(bundleID).map { $0.storeID != nil } ?? true)
+    }
+
     private static let builtInIDs = Set(builtIns.map(\.bundleID))
 
     public static func isBuiltIn(_ bundleID: String) -> Bool { builtInIDs.contains(bundleID) }
 
-    private static let names = Dictionary(uniqueKeysWithValues: (builtIns + knownApps).map { ($0.bundleID, $0.name) })
+    private static let names = Dictionary(uniqueKeysWithValues:
+        (builtIns + knownApps).map { ($0.bundleID, $0.name) } + companions.map { ($0.bundleID, $0.name) })
 
     public static func name(for bundleID: String) -> String {
         names[bundleID] ?? bundleID

@@ -184,10 +184,10 @@ final class AppModel {
         await refreshDevice()
     }
 
-    /// App Store apps in the config that aren't on the phone yet.
+    /// Kept apps that come from the App Store (built-ins and unreleased Stasis apps don't).
     var storeApps: [String] {
         guard config.mode == .keep else { return [] }
-        return config.apps.filter { !Catalog.isBuiltIn($0) }
+        return config.apps.filter(Catalog.isDownload)
     }
 
     func missingApps() async -> [String] {

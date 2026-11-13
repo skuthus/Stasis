@@ -18,10 +18,10 @@ final class AppInfoStore {
     private let country = Locale.current.region?.identifier.lowercased() ?? "us"
 
     func name(_ id: String) -> String {
-        Catalog.isBuiltIn(id) ? Catalog.name(for: id) : infos[id]?.name ?? Catalog.name(for: id)
+        Catalog.isBuiltIn(id) || Catalog.companion(id) != nil ? Catalog.name(for: id) : infos[id]?.name ?? Catalog.name(for: id)
     }
 
-    func icon(_ id: String) -> URL? { infos[id]?.icon }
+    func icon(_ id: String) -> URL? { infos[id]?.icon ?? Catalog.companion(id)?.icon }
 
     /// Fetches anything not yet known, in one request.
     func load(_ ids: [String]) {

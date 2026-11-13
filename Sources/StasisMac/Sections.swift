@@ -76,7 +76,7 @@ struct AppsSection: View {
     }
 
     private var otherApps: [String] {
-        model.config.apps.filter { !Catalog.isBuiltIn($0) }
+        model.config.apps.filter { !Catalog.isBuiltIn($0) && Catalog.companion($0) == nil }
     }
 
     var body: some View {
@@ -104,6 +104,30 @@ struct AppsSection: View {
                     ) {
                         Label { Text(app.name) } icon: { AppIcon(bundleID: app.bundleID, size: 22) }
                     }
+                }
+            }
+
+            // Only offered to keep: removing an app of ours that isn't on the phone means nothing.
+            if model.config.mode == .keep {
+                Section {
+                    ForEach(Catalog.companions, id: \.bundleID) { app in
+                        Toggle(isOn: Binding(
+                            get: { model.config.apps.contains(app.bundleID) },
+                            set: { on in withAnimation(.snappy) { model.setKept(app.bundleID, on) } })
+                        ) {
+                            Label {
+                                VStack(alignment: .leading) {
+                                    Text(app.name)
+                                    Text(app.storeID == nil ? "\(app.summary) Coming to the App Store." : app.summary)
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                            } icon: { AppIcon(bundleID: app.bundleID, size: 22) }
+                        }
+                    }
+                } header: {
+                    Text("Stasis apps")
+                } footer: {
+                    Text("Free apps made for a phone like this.")
                 }
             }
 

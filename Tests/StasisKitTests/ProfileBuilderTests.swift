@@ -256,3 +256,19 @@ func ids(_ items: Any?) -> [String] {
         #expect(Set(Catalog.builtIns.map(\.bundleID)).count == Catalog.builtIns.count)
     }
 }
+
+@Suite struct StasisApps {
+    /// An unreleased Stasis app can be kept but must never become a Get icon or an install to wait for.
+    @Test func unreleasedCompanionIsNotADownload() throws {
+        let launcher = try #require(Catalog.companion("com.skylerschoos.stasis.launcher"))
+        #expect(launcher.storeID == nil)
+        #expect(!Catalog.isDownload(launcher.bundleID))
+        #expect(Catalog.name(for: launcher.bundleID) == "Stasis Launcher")
+        #expect(Catalog.isDownload("com.todoist.ios"))
+        #expect(!Catalog.isDownload(Catalog.messages))
+    }
+
+    @Test func companionIconsShip() {
+        for app in Catalog.companions { #expect(app.icon != nil, "\(app.bundleID)") }
+    }
+}

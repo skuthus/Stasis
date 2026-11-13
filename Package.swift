@@ -21,7 +21,7 @@ let package = Package(
                 .product(name: "X509", package: "swift-certificates"),
                 .product(name: "_CryptoExtras", package: "swift-crypto"),
             ],
-            resources: [.copy("Resources/Bundles")]
+            resources: [.copy("Resources/Bundles"), .copy("Resources/Companions")]
         ),
         .executableTarget(
             name: "stasis",

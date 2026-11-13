@@ -142,7 +142,7 @@ struct SetupFlow: View {
 
     private var otherApps: [String] {
         model.config.mode == .keep
-            ? model.config.apps.filter { !Catalog.isBuiltIn($0) }
+            ? model.config.apps.filter(Catalog.isDownload)
             : []
     }
 
