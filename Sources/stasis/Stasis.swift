@@ -183,13 +183,16 @@ extension Stasis {
             for id in result.removed { print("  removed \(id)") }
             if result.arranged { print("  arranged the home screen (the phone can rearrange it freely)") }
             summarize(result.build)
+            let file = Identity.directory.appending(path: "emergency-code.txt")
             if let code = result.build.emergencyCode {
-                let file = Identity.directory.appending(path: "emergency-code.txt")
-                try (code + "\n").write(to: file, atomically: true, encoding: .utf8)
-                try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+                guard FileManager.default.createFile(
+                    atPath: file.path, contents: Data((code + "\n").utf8), attributes: [.posixPermissions: 0o600])
+                else { throw IdentityError.writeFailed(file.path) }
                 print("\nEmergency code: \(code)")
                 print("Write it on your Stasis card. Removing Stasis · Web with it reopens the web.")
                 print("Applying again makes a new code. Also saved to \(file.path).")
+            } else {
+                try? FileManager.default.removeItem(at: file)
             }
         }
     }
@@ -213,7 +216,14 @@ extension Stasis {
         static let configuration = CommandConfiguration(abstract: "Show the connected iPhone and its Stasis profiles.")
 
         func run() throws {
-            let device = try Cfgutil().requireDevice()
+            let identity = Identity.standard
+            var cfgutil = Cfgutil(identity: identity.exists ? identity : nil)
+            var device = try cfgutil.requireDevice()
+            if device.pairingProhibited, identity.exists {
+                cfgutil.ecid = device.ecid
+                try cfgutil.pair()
+                device = try cfgutil.requireDevice()
+            }
             let supervision = device.isSupervised ? "supervised by \(device.organization ?? "unknown")" : "not supervised"
             print("\(device.name) · iOS \(device.osVersion) · \(supervision)")
             let ours = device.stasisProfiles
@@ -226,7 +236,12 @@ extension Stasis {
         static let configuration = CommandConfiguration(abstract: "Remove every Stasis profile, restoring the full phone.")
 
         func run() throws {
-            let ids = try Applier.release(with: Cfgutil(identity: Identity.standard))
+            let identity = Identity.standard
+            guard identity.exists else {
+                throw ValidationError("No supervision identity in \(Identity.directory.path).")
+            }
+            let ids = try Applier.release(with: Cfgutil(identity: identity))
+            try? FileManager.default.removeItem(at: Identity.directory.appending(path: "emergency-code.txt"))
             print(ids.isEmpty ? "Nothing to remove." : "Removed \(ids.count) Stasis profile(s). The phone is back to normal.")
         }
     }

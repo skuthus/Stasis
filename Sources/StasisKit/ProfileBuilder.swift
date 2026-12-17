@@ -29,7 +29,11 @@ public enum ProfileBuilder {
     public static let coreID = "\(prefix).core"
     public static let webID = "\(prefix).web"
 
-    public static func build(_ config: StasisConfig, emergencyCode: String? = nil) -> BuildResult {
+    public static func expectedProfileIDs(for config: StasisConfig) -> Set<String> {
+        config.web.level == .open ? [coreID] : [coreID, webID]
+    }
+
+    public static func build(_ config: StasisConfig, emergencyCode: String? = nil, installedApps: [String] = []) -> BuildResult {
         var warnings: [String] = []
         let layout = homeScreenLayout(config, warnings: &warnings)
 
@@ -37,7 +41,7 @@ public enum ProfileBuilder {
         // Stasis sends a starting arrangement instead (`Layout.iconLayoutJSON`).
         var core: [[String: Any]] = [restrictions(config)]
         if config.touches.quietBadges {
-            let settings = quietApps(config).map {
+            let settings = quietApps(config, installedApps: installedApps).map {
                 ["BundleIdentifier": $0, "NotificationsEnabled": true, "BadgesEnabled": false] as [String: Any]
             }
             core.append(payload("com.apple.notificationsettings", "Notifications", ["NotificationSettings": settings]))
@@ -138,10 +142,10 @@ public enum ProfileBuilder {
         (config.apps + [Catalog.settings, Catalog.safari]).uniqued()
     }
 
-    static func quietApps(_ config: StasisConfig) -> [String] {
+    static func quietApps(_ config: StasisConfig, installedApps: [String] = []) -> [String] {
         let candidates: [String] = switch config.mode {
         case .keep: allowlist(config)
-        case .remove: Catalog.builtIns.map(\.bundleID).filter { !config.apps.contains($0) }
+        case .remove: (Catalog.builtIns.map(\.bundleID) + installedApps).uniqued().filter { !config.apps.contains($0) }
         }
         return candidates.filter { !Catalog.loudApps.contains($0) }
     }
@@ -195,8 +199,9 @@ public enum ProfileBuilder {
         let isVisible = Set(visible)
 
         let requested = config.homeScreen ?? HomeScreen(dock: Array(visible.prefix(4)))
-        let dock = Array(requested.dock.filter(isVisible.contains).uniqued().prefix(4))
-        if requested.dock.count > 4 { warnings.append("The Dock holds 4 apps; extras were moved to the pages.") }
+        let validDock = requested.dock.filter(isVisible.contains).uniqued()
+        let dock = Array(validDock.prefix(4))
+        if validDock.count > 4 { warnings.append("The Dock holds 4 apps; extras were moved to the pages.") }
 
         var placed = Set(dock)
         var pages = requested.pages.map { page in
@@ -218,6 +223,43 @@ public enum ProfileBuilder {
         return (dock.map(Icon.app), fitted.map { $0.map(Icon.app) })
     }
 
+    public enum Slot: Equatable, Sendable {
+        case dock(Int)
+        case page(Int, Int)
+        case endOfPage(Int)
+        case endOfDock
+    }
+
+    /// Moves an app on the home screen. Returns the updated HomeScreen written out in full so the phone matches the preview.
+    public static func moving(_ app: String, to slot: Slot, in config: StasisConfig) -> HomeScreen? {
+        guard let layout = layout(for: config) else { return nil }
+        func apps(_ icons: [Icon]) -> [String] {
+            icons.flatMap { icon -> [String] in
+                switch icon {
+                case .app(let id): [id]
+                case .folder(_, let ids): ids
+                }
+            }
+        }
+        var dock = apps(layout.dock)
+        var pages = layout.pages.map(apps)
+        if config.homeScreen?.dockOnly == true { pages = [pages.flatMap { $0 }] }
+        dock.removeAll { $0 == app }
+        for i in pages.indices { pages[i].removeAll { $0 == app } }
+        if pages.isEmpty { pages = [[]] }
+
+        switch slot {
+        case .dock(let i): dock.insert(app, at: min(i, dock.count))
+        case .endOfDock: dock.append(app)
+        case .page(let p, let i):
+            let p = min(p, pages.count - 1)
+            pages[p].insert(app, at: min(i, pages[p].count))
+        case .endOfPage(let p): pages[min(p, pages.count - 1)].append(app)
+        }
+        if dock.count > 4 { pages[0].insert(contentsOf: dock[4...], at: 0); dock = Array(dock.prefix(4)) }
+        return HomeScreen(dock: dock, pages: pages.filter { !$0.isEmpty }, dockOnly: config.homeScreen?.dockOnly ?? false)
+    }
+
     /// Icons on one iPhone home screen page: 4 across, 6 down.
     public static let pageCapacity = 24
 
@@ -234,7 +276,10 @@ public enum ProfileBuilder {
         func filter(_ keys: [String: Any]) -> [String: Any] {
             payload("com.apple.webcontent-filter", "Web Filter", ["FilterType": "BuiltIn"].merging(keys) { $1 })
         }
-        let bookmarks = web.sites.map { ["URL": $0, "Title": host(of: $0)] }
+        let bookmarks = web.sites.map {
+            let normalized = url(for: $0)
+            return ["URL": normalized, "Title": host(of: normalized)]
+        }
         switch web.level {
         case .off:
             return [

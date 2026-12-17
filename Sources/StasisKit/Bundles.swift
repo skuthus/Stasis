@@ -19,11 +19,15 @@ public enum Bundles {
 
     static let order = ["most-minimal", "essentials", "productivity", "no-social-media"]
 
-    public static func all() throws -> [Entry] {
+    private static let loaded: Result<[Entry], any Error> = Result {
         try order.compactMap { id in
             try resources.url(forResource: id, withExtension: "stasis", subdirectory: "Bundles")
                 .map { Entry(id: id, config: try StasisConfig.load(from: $0)) }
         }
+    }
+
+    public static func all() throws -> [Entry] {
+        try loaded.get()
     }
 
     public static func named(_ id: String) throws -> StasisConfig? {

@@ -1,8 +1,10 @@
+import AppKit
 import StasisKit
 import SwiftUI
 
 struct MainView: View {
     @Environment(AppModel.self) private var model
+    @Environment(UpdateChecker.self) private var updates
     @State private var section: Section = .start
     @State private var settingUp = false
     @State private var stopping = false
@@ -44,28 +46,81 @@ struct MainView: View {
             DeviceBar(settingUp: $settingUp, stopping: $stopping, installing: $installing)
         }
         .frame(minWidth: 900, minHeight: 760)
-        .sheet(isPresented: $settingUp) { SetupFlow() }
+        .sheet(isPresented: $settingUp, onDismiss: { model.flushPendingSummary() }) { SetupFlow() }
         .sheet(isPresented: $stopping) { StopUsingFlow() }
         .sheet(isPresented: $model.showWelcome) { WelcomeFlow() }
-        .sheet(isPresented: Binding(get: { installing != nil }, set: { if !$0 { installing = nil } })) {
+        .sheet(
+            isPresented: Binding(get: { installing != nil }, set: { if !$0 { installing = nil } }),
+            onDismiss: { model.flushPendingSummary() }
+        ) {
             InstallAppsSheet(apps: installing ?? [])
         }
         .sheet(item: $model.lockedSummary) { LockedView(summary: $0) }
         .sheet(item: $model.identitySheet) { IdentityBackupSheet(mode: $0) }
+        .sheet(isPresented: $model.showEmergencyCard) {
+            if let code = model.savedEmergencyCode {
+                EmergencyCardSheet(code: code, deviceName: model.device?.name, created: model.savedEmergencyCodeDate)
+            }
+        }
         .alert("Something went wrong", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("OK") { model.error = nil }
         } message: {
             Text(model.error ?? "")
         }
-        .task { model.startMonitoring() }
+        .alert("Stasis", isPresented: Binding(get: { model.notice != nil }, set: { if !$0 { model.notice = nil } })) {
+            Button("OK") { model.notice = nil }
+        } message: {
+            Text(model.notice ?? "")
+        }
+        .alert(updateAlertTitle, isPresented: Binding(get: { updates.result != nil }, set: { if !$0 { updates.result = nil } })) {
+            if case .available(let release) = updates.result {
+                Button("Download") {
+                    NSWorkspace.shared.open(release.url)
+                    updates.result = nil
+                }
+                Button("Later", role: .cancel) { updates.result = nil }
+            } else {
+                Button("OK") { updates.result = nil }
+            }
+        } message: {
+            Text(updateAlertMessage)
+        }
+        .task {
+            model.startMonitoring()
+            await updates.checkInBackgroundIfDue()
+        }
+    }
+
+    private var updateAlertTitle: String {
+        switch updates.result {
+        case .available(let release): "Stasis \(release.version) is available"
+        case .upToDate: "Stasis is up to date"
+        case .failed: "Couldn’t check for updates"
+        case nil: ""
+        }
+    }
+
+    private var updateAlertMessage: String {
+        switch updates.result {
+        case .available(let release):
+            release.notes ?? "A newer version of Stasis is ready to download from GitHub."
+        case .upToDate(let version):
+            "You’re running Stasis \(version), the latest release."
+        case .failed(let message):
+            message
+        case nil:
+            ""
+        }
     }
 }
 
 struct DeviceBar: View {
     @Environment(AppModel.self) private var model
+    @Environment(AppInfoStore.self) private var infos
     @Binding var settingUp: Bool
     @Binding var stopping: Bool
     @Binding var installing: [String]?
+    @State private var showingChanges = false
 
     var body: some View {
         HStack(spacing: 12) {
@@ -79,6 +134,12 @@ struct DeviceBar: View {
                 ProgressView().controlSize(.small)
                 Text(busy).foregroundStyle(.secondary)
             } else if let device = model.device, model.isOurs(device) {
+                if !device.stasisProfiles.isEmpty, model.hasChanges {
+                    Button("Changes…") { showingChanges = true }
+                        .popover(isPresented: $showingChanges, arrowEdge: .top) {
+                            changesPopover
+                        }
+                }
                 Button("Stop Using Stasis…") { stopping = true }
                 Button(device.stasisProfiles.isEmpty ? "Lock iPhone" : "Apply Changes") {
                     Task {
@@ -91,6 +152,7 @@ struct DeviceBar: View {
             } else {
                 Button("Set Up iPhone…") { settingUp = true }
                     .buttonStyle(.borderedProminent)
+                    .disabled(model.multipleDevices)
             }
         }
         .padding(.horizontal, 20).padding(.vertical, 12)
@@ -98,23 +160,58 @@ struct DeviceBar: View {
         .overlay(alignment: .top) { Divider() }
     }
 
+    private var changesPopover: some View {
+        var lines = model.lastApplied.map { model.config.changes(from: $0, appName: infos.name) } ?? []
+        if model.webUnlockedViaEmergency {
+            lines.insert("Re-lock Stasis · Web (removed with emergency code)", at: 0)
+        }
+        if lines.isEmpty { lines = ["Updated configuration ready to apply"] }
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("Pending changes").font(.headline)
+            ForEach(lines, id: \.self) { line in
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("•").foregroundStyle(.secondary)
+                    Text(line).fixedSize(horizontal: false, vertical: true)
+                }
+                .font(.callout)
+            }
+            if model.lastApplied != nil, model.config != model.lastApplied {
+                Divider()
+                HStack {
+                    Button("Revert to iPhone’s Setup") {
+                        withAnimation(.snappy) { model.revertChanges() }
+                        showingChanges = false
+                    }
+                    Spacer()
+                }
+            }
+        }
+        .padding(16)
+        .frame(width: 300, alignment: .leading)
+    }
+
     private var symbol: String {
+        if model.multipleDevices { return "exclamationmark.triangle" }
         guard let device = model.device else { return "iphone.slash" }
+        if model.webUnlockedViaEmergency { return "exclamationmark.triangle" }
         return device.stasisProfiles.isEmpty ? "iphone" : "iphone.badge.checkmark"
     }
 
     private var title: String {
         guard model.toolsInstalled else { return "Apple Configurator’s tools are missing" }
+        if model.multipleDevices { return "More than one Apple device connected" }
         guard let device = model.device else { return "No iPhone connected" }
         return device.name
     }
 
     private var subtitle: String {
         guard model.toolsInstalled else { return "Click Set Up iPhone… and Stasis shows you how to install them." }
+        if model.multipleDevices { return "Unplug the others so Stasis only talks to the right iPhone." }
         guard let device = model.device else { return "Plug in your iPhone with a cable." }
         let base = "iOS \(device.osVersion)"
         if !model.isOurs(device) { return "\(base) · not set up by this Mac yet" }
         if device.stasisProfiles.isEmpty { return "\(base) · linked, limits off" }
+        if model.webUnlockedViaEmergency { return "\(base) · web unlocked with emergency code · click Apply Changes to re-lock" }
         return model.hasChanges ? "\(base) · locked · you have changes to apply" : "\(base) · locked"
     }
 }

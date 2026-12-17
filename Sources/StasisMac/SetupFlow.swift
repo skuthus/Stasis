@@ -115,6 +115,8 @@ struct SetupFlow: View {
             Callout(.danger, "Only erase once you’ve saved what matters. Erasing deletes **everything** on the iPhone.")
             EraseSteps()
             StatusLine(.waiting, "Waiting for the iPhone to restart and show **Hello**. This can take a few minutes. Stasis moves on by itself.")
+            Button("My iPhone is showing Hello") { step = .link }
+                .buttonStyle(.link)
         }
     }
 
@@ -252,8 +254,7 @@ struct SetupFlow: View {
         case .lock:
             Button("Lock iPhone") {
                 Task {
-                    await model.apply()
-                    if model.lockedSummary != nil { dismiss() }
+                    if await model.apply(deferSummary: true) { dismiss() }
                 }
             }
             .buttonStyle(.borderedProminent).disabled(model.busy != nil).keyboardShortcut(.defaultAction)
@@ -285,6 +286,7 @@ struct SetupFlow: View {
 
     /// Watches installs and keeps one "Get" icon per app still missing, once the phone is past setup.
     private func followInstalls() async {
+        infos.load(otherApps)
         func watching() -> Bool { !Task.isCancelled && step == .phone && phoneDone.contains(.homeScreen) }
         while watching() {
             installed = await model.installedApps()

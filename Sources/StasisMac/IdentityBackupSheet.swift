@@ -84,7 +84,7 @@ struct IdentityBackupSheet: View {
             }
             dismiss()
         } catch {
-            self.error = String(describing: error)
+            self.error = error.localizedDescription
         }
     }
 }

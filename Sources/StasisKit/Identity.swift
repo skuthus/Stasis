@@ -80,11 +80,13 @@ public struct Identity: Sendable {
     }
 }
 
-public enum IdentityError: Error, CustomStringConvertible {
+public enum IdentityError: Error, LocalizedError, CustomStringConvertible {
     case alreadyExists(String)
     case writeFailed(String)
     case wrongPassword
     case notABackup
+
+    public var errorDescription: String? { description }
 
     public var description: String {
         switch self {

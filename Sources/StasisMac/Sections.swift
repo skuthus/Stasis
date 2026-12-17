@@ -22,7 +22,7 @@ struct StartSection: View {
                     Button { pending = entry.config } label: {
                         BundleCard(
                             name: entry.config.name, blurb: Self.blurbs[entry.id] ?? "",
-                            isCurrent: entry.config.name == model.config.name)
+                            state: bundleState(for: entry.config))
                     }
                     .buttonStyle(.plain)
                 }
@@ -37,12 +37,31 @@ struct StartSection: View {
             Text("This replaces your current apps, home screen, and web settings.")
         }
     }
+
+    private func bundleState(for bundle: StasisConfig) -> BundleCard.State {
+        if model.config.matchesBundle(bundle) { return .exact }
+        if model.config.name == bundle.name { return .modified }
+        return .none
+    }
 }
 
 struct BundleCard: View {
+    enum State { case none, exact, modified }
     let name: String
     let blurb: String
-    let isCurrent: Bool
+    var state: State = .none
+
+    init(name: String, blurb: String, isCurrent: Bool) {
+        self.name = name
+        self.blurb = blurb
+        self.state = isCurrent ? .exact : .none
+    }
+
+    init(name: String, blurb: String, state: State) {
+        self.name = name
+        self.blurb = blurb
+        self.state = state
+    }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
@@ -51,12 +70,23 @@ struct BundleCard: View {
                 Text(blurb).font(.callout).foregroundStyle(.secondary)
             }
             Spacer()
-            if isCurrent { Image(systemName: "checkmark.circle.fill").foregroundStyle(.tint) }
+            switch state {
+            case .exact:
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(.tint)
+            case .modified:
+                Text("Edited")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.tint)
+                    .padding(.horizontal, 8).padding(.vertical, 2)
+                    .background(.tint.opacity(0.12), in: Capsule())
+            case .none:
+                EmptyView()
+            }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(isCurrent ? AnyShapeStyle(.tint) : AnyShapeStyle(.clear)))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(state != .none ? AnyShapeStyle(.tint) : AnyShapeStyle(.clear)))
         .contentShape(Rectangle())
     }
 }
@@ -108,9 +138,9 @@ struct AppsSection: View {
             }
 
             // Only offered to keep: removing an app of ours that isn't on the phone means nothing.
-            if model.config.mode == .keep {
+            if model.config.mode == .keep, !Catalog.availableCompanions.isEmpty {
                 Section {
-                    ForEach(Catalog.companions, id: \.bundleID) { app in
+                    ForEach(Catalog.availableCompanions, id: \.bundleID) { app in
                         Toggle(isOn: Binding(
                             get: { model.config.apps.contains(app.bundleID) },
                             set: { on in withAnimation(.snappy) { model.setKept(app.bundleID, on) } })
@@ -216,6 +246,9 @@ struct WebSection: View {
             if model.config.web.level != .open {
                 Section {
                     Toggle("Emergency access", isOn: $model.config.web.emergencyAccess)
+                    if model.savedEmergencyCode != nil {
+                        Button("Show Current Emergency Card…") { model.showEmergencyCard = true }
+                    }
                 } footer: {
                     Text("Stasis gives you a code to write on a card. In an emergency, removing the Stasis · Web profile in Settings with that code reopens the web until you’re back at this Mac.")
                 }
@@ -260,6 +293,11 @@ struct TouchesSection: View {
     var body: some View {
         @Bindable var model = model
         Form {
+            Section {
+                TextField("Setup name", text: $model.config.name, prompt: Text("Essentials"))
+            } footer: {
+                Text("Shown in Stasis and when exporting this setup to share or back up.")
+            }
             Section {
                 TextField("Lock screen line", text: Binding(
                     get: { model.config.touches.lockScreenFootnote ?? "" },

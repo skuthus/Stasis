@@ -9,10 +9,13 @@ final class AppModel {
     private(set) var lastApplied: StasisConfig?
 
     private(set) var device: Device?
+    private(set) var multipleDevices = false
     private(set) var busy: String?
     var error: String?
     /// Shown after a successful lock.
     var lockedSummary: LockedSummary?
+    /// Queued while another sheet is still dismissing, so macOS SwiftUI doesn't drop it.
+    private var pendingLockedSummary: LockedSummary?
 
     let identity = Identity.standard
     /// `identity.exists`, kept as state so menus and views update when it changes.
@@ -34,6 +37,10 @@ final class AppModel {
     }
     /// The newest emergency code, for reprinting the card.
     private(set) var savedEmergencyCode: String?
+    private(set) var savedEmergencyCodeDate: Date?
+    var showEmergencyCard = false
+    /// Non-blocking status message (e.g. "Diagnostics copied" or "Imported setup").
+    var notice: String?
     private var monitor: Task<Void, Never>?
     /// Phones already checked against this identity, so the check runs once per phone.
     private var checkedECIDs: Set<String> = []
@@ -62,11 +69,34 @@ final class AppModel {
         lastApplied = try? StasisConfig.load(from: Self.appliedURL)
         savedEmergencyCode = (try? String(contentsOf: Self.emergencyCodeURL, encoding: .utf8))?
             .trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+        if savedEmergencyCode != nil {
+            savedEmergencyCodeDate = (try? Self.emergencyCodeURL.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+        }
     }
 
-    var hasChanges: Bool { config != lastApplied || (device?.stasisProfiles.isEmpty ?? true) }
+    /// True when the user removed Stasis · Web on the phone with their emergency code.
+    var webUnlockedViaEmergency: Bool {
+        guard let device, isOurs(device) else { return false }
+        let installed = Set(device.stasisProfiles.map(\.identifier))
+        let expected = ProfileBuilder.expectedProfileIDs(for: config)
+        return installed.contains(ProfileBuilder.coreID)
+            && expected.contains(ProfileBuilder.webID)
+            && !installed.contains(ProfileBuilder.webID)
+    }
 
-    var cfgutil: Cfgutil { Cfgutil(identity: hasIdentity ? identity : nil) }
+    var hasChanges: Bool {
+        if config != lastApplied { return true }
+        guard let device else { return true }
+        return Set(device.stasisProfiles.map(\.identifier)) != ProfileBuilder.expectedProfileIDs(for: config)
+    }
+
+    var cfgutil: Cfgutil { Cfgutil(identity: hasIdentity ? identity : nil, ecid: device?.ecid) }
+
+    func flushPendingSummary() {
+        guard let pending = pendingLockedSummary else { return }
+        pendingLockedSummary = nil
+        lockedSummary = pending
+    }
 
     // MARK: Device monitoring
 
@@ -83,25 +113,47 @@ final class AppModel {
     private func poll() async {
         toolsInstalled = Cfgutil.isInstalled
         guard toolsInstalled, busy == nil else { return }
-        let cfgutil = self.cfgutil
+        let cfgutil = Cfgutil(identity: hasIdentity ? identity : nil)
         let ecids = (try? await Task.detached { try cfgutil.connectedECIDs() }.value) ?? []
-        if ecids != lastECIDs {
+        if ecids.count > 1 {
+            multipleDevices = true
+            lastECIDs = ecids
+            device = nil
+            return
+        }
+        multipleDevices = false
+        let needsRetry = ecids.count == 1 && (device == nil || device?.pairingProhibited == true)
+        if ecids != lastECIDs || needsRetry {
             lastECIDs = ecids
             await refreshDevice()
         }
     }
 
     func refreshDevice() async {
-        guard Cfgutil.isInstalled else { device = nil; return }
-        let cfgutil = self.cfgutil, canPair = hasIdentity
-        device = try? await Task.detached {
-            let device = try cfgutil.device()
-            // A phone that only pairs with its supervisor refuses us until we pair with the identity.
-            guard device?.pairingProhibited == true, canPair else { return device }
-            try cfgutil.pair()
-            return try cfgutil.device()
+        guard Cfgutil.isInstalled else { device = nil; multipleDevices = false; return }
+        let cfgutil = Cfgutil(identity: hasIdentity ? identity : nil), canPair = hasIdentity
+        let outcome: Result<Device?, any Error> = await Task.detached {
+            Result {
+                let device = try cfgutil.device()
+                // A phone that only pairs with its supervisor refuses us until we pair with the identity.
+                guard let device, device.pairingProhibited, canPair else { return device }
+                var targeted = cfgutil
+                targeted.ecid = device.ecid
+                try targeted.pair()
+                return try targeted.device()
+            }
         }.value
-        await adoptIfOurs()
+        switch outcome {
+        case .success(let found):
+            multipleDevices = false
+            device = found
+            await adoptIfOurs()
+        case .failure(CfgutilError.multipleDevices):
+            multipleDevices = true
+            device = nil
+        case .failure:
+            device = nil
+        }
     }
 
     /// A phone this identity supervises counts as ours even when this Mac didn't set it up:
@@ -128,7 +180,7 @@ final class AppModel {
         do {
             return try await Task.detached(operation: work).value
         } catch {
-            self.error = String(describing: error)
+            self.error = error.localizedDescription
             return nil
         }
     }
@@ -171,17 +223,20 @@ final class AppModel {
         device?.stasisProfiles.isEmpty ?? true || ProfileBuilder.layout(for: config) != lastApplied.flatMap(ProfileBuilder.layout(for:))
     }
 
-    func apply() async {
+    @discardableResult
+    func apply(deferSummary: Bool = false) async -> Bool {
         let cfgutil = self.cfgutil, config = self.config, arrange = arrangementChanged
         guard let (code, name) = await perform("Locking iPhone…", {
             let result = try Applier.apply(config, with: cfgutil, arrange: arrange)
             return (result.build.emergencyCode, result.device.name)
-        }) else { return }
+        }) else { return false }
         lastApplied = config
         save(config, to: Self.appliedURL)
-        if let code { saveEmergencyCode(code) }
-        lockedSummary = LockedSummary(emergencyCode: code, deviceName: name)
+        saveEmergencyCode(code)
+        let summary = LockedSummary(emergencyCode: code, deviceName: name)
+        if deferSummary { pendingLockedSummary = summary } else { lockedSummary = summary }
         await refreshDevice()
+        return true
     }
 
     /// Kept apps that come from the App Store (built-ins and unreleased Stasis apps don't).
@@ -197,10 +252,12 @@ final class AppModel {
 
     /// Lets the App Store back in so new apps can be installed (see `openedForInstalls`).
     /// The final `apply()` closes it again.
-    func openForInstalls() async {
+    @discardableResult
+    func openForInstalls() async -> Bool {
         let cfgutil = self.cfgutil, open = config.openedForInstalls()
-        _ = await perform("Opening the App Store…") { _ = try Applier.apply(open, with: cfgutil, arrange: false) }
+        let ok = await perform("Opening the App Store…") { _ = try Applier.apply(open, with: cfgutil, arrange: false) } != nil
         await refreshDevice()
+        return ok
     }
 
     /// Removes every Stasis limit. The phone stays linked, so locking again needs no erase.
@@ -211,6 +268,7 @@ final class AppModel {
         if ok {
             lastApplied = nil
             try? FileManager.default.removeItem(at: Self.appliedURL)
+            saveEmergencyCode(nil)
         }
         await refreshDevice()
         return ok
@@ -258,7 +316,7 @@ final class AppModel {
             phoneWait = .busy
             return false
         } catch {
-            self.error = String(describing: error)
+            self.error = error.localizedDescription
             return false
         }
         await refreshDevice()
@@ -274,41 +332,11 @@ final class AppModel {
 
     var layout: ProfileBuilder.Layout? { ProfileBuilder.layout(for: config) }
 
-    enum Slot: Equatable {
-        case dock(Int)
-        case page(Int, Int)
-        case endOfPage(Int)
-        case endOfDock
-    }
-
     /// Moves an app on the home screen. The layout is written out in full so the phone matches the preview.
-    func move(_ app: String, to slot: Slot) {
-        guard let layout else { return }
-        func apps(_ icons: [ProfileBuilder.Icon]) -> [String] {
-            icons.flatMap { icon -> [String] in
-                switch icon {
-                case .app(let id): [id]
-                case .folder(_, let ids): ids
-                }
-            }
+    func move(_ app: String, to slot: ProfileBuilder.Slot) {
+        if let updated = ProfileBuilder.moving(app, to: slot, in: config) {
+            config.homeScreen = updated
         }
-        var dock = apps(layout.dock)
-        var pages = layout.pages.map(apps)
-        if config.homeScreen?.dockOnly == true { pages = [pages.flatMap { $0 }] }
-        dock.removeAll { $0 == app }
-        for i in pages.indices { pages[i].removeAll { $0 == app } }
-        if pages.isEmpty { pages = [[]] }
-
-        switch slot {
-        case .dock(let i): dock.insert(app, at: min(i, dock.count))
-        case .endOfDock: dock.append(app)
-        case .page(let p, let i):
-            let p = min(p, pages.count - 1)
-            pages[p].insert(app, at: min(i, pages[p].count))
-        case .endOfPage(let p): pages[min(p, pages.count - 1)].append(app)
-        }
-        if dock.count > 4 { pages[0].insert(contentsOf: dock[4...], at: 0); dock = Array(dock.prefix(4)) }
-        config.homeScreen = HomeScreen(dock: dock, pages: pages.filter { !$0.isEmpty }, dockOnly: config.homeScreen?.dockOnly ?? false)
     }
 
     func setDockOnly(_ on: Bool) {
@@ -346,6 +374,56 @@ final class AppModel {
         config = next
     }
 
+    func revertChanges() {
+        guard let lastApplied else { return }
+        config = lastApplied
+    }
+
+    func importConfig(from url: URL) {
+        do {
+            config = try StasisConfig.load(from: url)
+            notice = "Imported “\(config.name)”."
+        } catch {
+            self.error = "Couldn’t open \(url.lastPathComponent): \(error.localizedDescription)"
+        }
+    }
+
+    func exportConfig(to url: URL) {
+        do {
+            try config.encoded().write(to: url, options: .atomic)
+            notice = "Exported “\(config.name)”."
+        } catch {
+            self.error = "Couldn’t save \(url.lastPathComponent): \(error.localizedDescription)"
+        }
+    }
+
+    func diagnosticsReport() async -> String {
+        let info = Bundle.main.infoDictionary
+        let shortVersion = info?["CFBundleShortVersionString"] as? String ?? "dev"
+        let buildVersion = info?["CFBundleVersion"] as? String ?? "dev"
+        let cfgutil = self.cfgutil
+        let cfgVersion = await Task.detached { cfgutil.version() }.value ?? (toolsInstalled ? "installed (unknown version)" : "not installed")
+        var lines = [
+            "Stasis \(shortVersion) (\(buildVersion))",
+            "macOS \(ProcessInfo.processInfo.operatingSystemVersionString)",
+            "cfgutil: \(cfgVersion)",
+            "Identity: \(hasIdentity ? "present" : "missing") (backed up: \(identityBackedUp ? "yes" : "no"))",
+            "Config: mode=\(config.mode.rawValue), apps=\(config.apps.count), web=\(config.web.level.rawValue), emergencyAccess=\(config.web.emergencyAccess)",
+        ]
+        if multipleDevices {
+            lines.append("Device: multiple Apple devices connected")
+        } else if let device {
+            let profiles = device.stasisProfiles.map(\.identifier).joined(separator: ", ")
+            lines.append(
+                "Device: iOS \(device.osVersion), activated=\(device.isActivated), supervised=\(device.isSupervised), "
+                + "org=\(device.organization ?? "none"), ours=\(isOurs(device)), pairingProhibited=\(device.pairingProhibited), "
+                + "stasisProfiles=[\(profiles)]")
+        } else {
+            lines.append("Device: none connected")
+        }
+        return lines.joined(separator: "\n")
+    }
+
     // MARK: Storage
 
     static let folder: URL = {
@@ -363,11 +441,19 @@ final class AppModel {
 
     static let emergencyCodeURL = Identity.directory.appending(path: "emergency-code.txt")
 
-    private func saveEmergencyCode(_ code: String) {
+    private func saveEmergencyCode(_ code: String?) {
         savedEmergencyCode = code
         let file = Self.emergencyCodeURL
-        try? (code + "\n").write(to: file, atomically: true, encoding: .utf8)
-        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        guard let code else {
+            savedEmergencyCodeDate = nil
+            try? FileManager.default.removeItem(at: file)
+            return
+        }
+        let folder = file.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        _ = FileManager.default.createFile(
+            atPath: file.path, contents: Data((code + "\n").utf8), attributes: [.posixPermissions: 0o600])
+        savedEmergencyCodeDate = Date()
     }
 }
 

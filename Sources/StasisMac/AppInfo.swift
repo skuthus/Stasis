@@ -23,34 +23,52 @@ final class AppInfoStore {
 
     func icon(_ id: String) -> URL? { infos[id]?.icon ?? Catalog.companion(id)?.icon }
 
-    /// Fetches anything not yet known, in one request.
+    private func lookupURL(for ids: [String]) -> URL? {
+        var components = URLComponents(string: "https://itunes.apple.com/lookup")
+        components?.queryItems = [
+            .init(name: "country", value: country),
+            .init(name: "bundleId", value: ids.joined(separator: ",")),
+        ]
+        return components?.url
+    }
+
+    /// Fetches anything not yet known, in one request. Failed requests aren't pinned, so going online recovers.
     func load(_ ids: [String]) {
         let missing = ids.filter { !requested.contains($0) }
-        guard !missing.isEmpty else { return }
+        guard !missing.isEmpty, let url = lookupURL(for: missing) else { return }
         requested.formUnion(missing)
-        let url = URL(string: "https://itunes.apple.com/lookup?country=\(country)&bundleId=\(missing.joined(separator: ","))")!
         Task {
-            for info in await Self.fetch(url) { infos[info.bundleID] = info }
+            guard let results = await Self.fetch(url) else {
+                requested.subtract(missing)
+                return
+            }
+            for info in results { infos[info.bundleID] = info }
         }
     }
 
     /// What the setup profile needs per app: App Store ID, label, and the real icon as PNG.
     func setupApps(for ids: [String]) async -> [ProfileBuilder.SetupApp] {
         let missing = ids.filter { infos[$0]?.storeID == nil }
-        if !missing.isEmpty {
-            let url = URL(string: "https://itunes.apple.com/lookup?country=\(country)&bundleId=\(missing.joined(separator: ","))")!
-            for info in await Self.fetch(url) { infos[info.bundleID] = info }
+        if !missing.isEmpty, let url = lookupURL(for: missing), let results = await Self.fetch(url) {
+            for info in results { infos[info.bundleID] = info }
         }
-        var apps: [ProfileBuilder.SetupApp] = []
-        for id in ids {
-            guard let info = infos[id], let storeID = info.storeID else { continue }
-            var icon: Data?
-            if let png = info.icon.flatMap({ URL(string: $0.absoluteString.replacingOccurrences(of: ".jpg", with: ".png")) }) {
-                icon = try? await URLSession.shared.data(from: png).0
+        let targets = ids.compactMap { id -> (String, Info, Int)? in
+            guard let info = infos[id], let storeID = info.storeID else { return nil }
+            return (id, info, storeID)
+        }
+        let iconDataByID: [String: Data] = await withTaskGroup(of: (String, Data?).self) { group in
+            for (id, info, _) in targets {
+                group.addTask { (id, await Self.downloadIcon(from: info.icon)) }
             }
-            apps.append(.init(bundleID: id, name: info.name, storeID: storeID, icon: icon))
+            var result: [String: Data] = [:]
+            for await (id, data) in group {
+                if let data { result[id] = data }
+            }
+            return result
         }
-        return apps
+        return targets.map { id, info, storeID in
+            .init(bundleID: id, name: info.name, storeID: storeID, icon: iconDataByID[id])
+        }
     }
 
     func search(_ term: String) async -> [Info] {
@@ -59,29 +77,36 @@ final class AppInfoStore {
             .init(name: "term", value: term), .init(name: "entity", value: "software"),
             .init(name: "country", value: country), .init(name: "limit", value: "15"),
         ]
-        let results = await Self.fetch(components.url!)
+        guard let url = components.url, let results = await Self.fetch(url) else { return [] }
         for info in results { infos[info.bundleID] = info }
         return results
     }
 
-    private nonisolated static func fetch(_ url: URL) async -> [Info] {
-        guard let (data, _) = try? await URLSession.shared.data(from: url),
+    private nonisolated static func downloadIcon(from iconURL: URL?) async -> Data? {
+        guard let iconURL else { return nil }
+        let pngURL = URL(string: iconURL.absoluteString.replacingOccurrences(of: ".jpg", with: ".png"))
+        for candidate in [pngURL, iconURL].compactMap({ $0 }) {
+            guard let (data, response) = try? await URLSession.shared.data(from: candidate),
+                  (response as? HTTPURLResponse)?.statusCode == 200, !data.isEmpty
+            else { continue }
+            return data
+        }
+        return nil
+    }
+
+    private nonisolated static func fetch(_ url: URL) async -> [Info]? {
+        guard let (data, response) = try? await URLSession.shared.data(from: url),
+              (response as? HTTPURLResponse)?.statusCode == 200,
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let results = object["results"] as? [[String: Any]]
-        else { return [] }
+        else { return nil }
         return results.compactMap { r in
             guard let id = r["bundleId"] as? String, let name = r["trackName"] as? String else { return nil }
             let art = (r["artworkUrl100"] as? String)?.replacingOccurrences(of: "100x100bb", with: "256x256bb")
             return Info(
-                bundleID: id, name: shortName(name), icon: art.flatMap(URL.init(string:)),
+                bundleID: id, name: Catalog.shortName(name), icon: art.flatMap(URL.init(string:)),
                 seller: r["sellerName"] as? String, storeID: r["trackId"] as? Int)
         }
-    }
-
-    /// "Gmail - Email by Google" → "Gmail", like the home screen label.
-    nonisolated static func shortName(_ name: String) -> String {
-        let cut = name.components(separatedBy: CharacterSet(charactersIn: "-–—:")).first ?? name
-        return cut.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "Apple ", with: "")
     }
 }
 

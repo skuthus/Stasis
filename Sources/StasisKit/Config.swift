@@ -147,4 +147,95 @@ extension StasisConfig {
         }
         return config
     }
+
+    /// True when this config matches a starter bundle apart from personal lock screen text and name.
+    public func matchesBundle(_ bundle: StasisConfig) -> Bool {
+        mode == bundle.mode
+            && apps == bundle.apps
+            && homeScreen == bundle.homeScreen
+            && web == bundle.web
+            && touches.quietBadges == bundle.touches.quietBadges
+    }
+
+    /// Human-readable summary of what changed compared to a previously applied config.
+    public func changes(from previous: StasisConfig, appName: (String) -> String = Catalog.name(for:)) -> [String] {
+        var lines: [String] = []
+        if mode != previous.mode {
+            lines.append(mode == .keep ? "Switched to “Keep only these”" : "Switched to “Remove these”")
+        } else {
+            let oldSet = Set(previous.apps), newSet = Set(apps)
+            let added = apps.filter { !oldSet.contains($0) }.map(appName)
+            let removed = previous.apps.filter { !newSet.contains($0) }.map(appName)
+            if !added.isEmpty {
+                let verb = mode == .keep ? "Keep" : "Remove"
+                lines.append("\(verb) \(Self.summarizeNames(added))")
+            }
+            if !removed.isEmpty {
+                let verb = mode == .keep ? "Hide" : "Restore"
+                lines.append("\(verb) \(Self.summarizeNames(removed))")
+            }
+            if mode == .keep, added.isEmpty, removed.isEmpty,
+               ProfileBuilder.layout(for: self) != ProfileBuilder.layout(for: previous) {
+                lines.append("Home screen arrangement updated")
+            }
+        }
+        if web.level != previous.web.level {
+            lines.append("Web: \(Self.webLabel(previous.web.level)) → \(Self.webLabel(web.level))")
+        } else {
+            if web.sites != previous.web.sites { lines.append("Allowed sites updated") }
+            if web.blocked != previous.web.blocked { lines.append("Blocked sites updated") }
+        }
+        if web.level != .open, web.emergencyAccess != previous.web.emergencyAccess {
+            lines.append(web.emergencyAccess ? "Emergency web card enabled" : "Emergency web card turned off")
+        }
+        if touches.lockScreenFootnote != previous.touches.lockScreenFootnote {
+            lines.append(touches.lockScreenFootnote == nil ? "Lock screen line cleared" : "Lock screen line updated")
+        }
+        if touches.quietBadges != previous.touches.quietBadges {
+            lines.append(touches.quietBadges ? "Badges turned off" : "Badges turned on")
+        }
+        return lines
+    }
+
+    private static func summarizeNames(_ names: [String]) -> String {
+        if names.count <= 3 { return names.joined(separator: ", ") }
+        return "\(names.prefix(3).joined(separator: ", ")) and \(names.count - 3) more"
+    }
+
+    private static func webLabel(_ level: Web.Level) -> String {
+        switch level {
+        case .off: "Off"
+        case .allowedSites: "Allowed sites"
+        case .filtered: "Filtered"
+        case .open: "Open"
+        }
+    }
+}
+
+/// Simple semantic version comparison for update checks (e.g. "0.2" < "0.3.0").
+public struct AppVersion: Equatable, Comparable, Sendable {
+    public let components: [Int]
+
+    public init?(_ raw: String) {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let stripped = trimmed.hasPrefix("v") || trimmed.hasPrefix("V") ? String(trimmed.dropFirst()) : trimmed
+        let core = stripped.split(separator: "-", maxSplits: 1).first.map(String.init) ?? stripped
+        let parts = core.split(separator: ".").compactMap { Int($0) }
+        guard !parts.isEmpty, parts.count == core.split(separator: ".").count else { return nil }
+        self.components = parts
+    }
+
+    public static func == (lhs: AppVersion, rhs: AppVersion) -> Bool {
+        !(lhs < rhs) && !(rhs < lhs)
+    }
+
+    public static func < (lhs: AppVersion, rhs: AppVersion) -> Bool {
+        let count = max(lhs.components.count, rhs.components.count)
+        for i in 0..<count {
+            let l = i < lhs.components.count ? lhs.components[i] : 0
+            let r = i < rhs.components.count ? rhs.components[i] : 0
+            if l != r { return l < r }
+        }
+        return false
+    }
 }

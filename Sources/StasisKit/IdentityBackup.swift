@@ -1,5 +1,6 @@
 import _CryptoExtras
 import Foundation
+import os
 import SwiftASN1
 import X509
 
@@ -25,6 +26,7 @@ extension Identity {
             "pkcs12", "-export", "-name", "Stasis Supervision",
             "-inkey", keyPEM.path, "-in", certPEM.path, "-out", destination.path, "-passout", "env:STASIS_PASSWORD",
         ], password: password)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: destination.path)
     }
 
     /// Puts a backup in place. Refuses when an identity already exists, so nothing gets replaced by accident.
@@ -68,8 +70,18 @@ extension Identity {
         process.standardError = err
         process.standardInput = FileHandle.nullDevice
         try process.run()
+        // Drain stderr concurrently so neither pipe buffer can fill and deadlock.
+        let errBox = OSAllocatedUnfairLock(initialState: Data())
+        let group = DispatchGroup()
+        group.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let errData = err.fileHandleForReading.readDataToEndOfFile()
+            errBox.withLock { $0 = errData }
+            group.leave()
+        }
         let data = out.fileHandleForReading.readDataToEndOfFile()
-        let errors = String(decoding: err.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        group.wait()
+        let errors = String(decoding: errBox.withLock { $0 }, as: UTF8.self)
         process.waitUntilExit()
         guard process.terminationStatus == 0 else {
             throw errors.localizedCaseInsensitiveContains("mac verify") || errors.localizedCaseInsensitiveContains("password")

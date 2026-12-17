@@ -60,6 +60,23 @@ func ids(_ items: Any?) -> [String] {
         #expect(settingsList.allSatisfy { $0["BadgesEnabled"] as? Bool == false })
     }
 
+    @Test func quietBadgesCoverInstalledThirdPartyAppsInRemoveMode() {
+        let config = StasisConfig(name: "t", mode: .remove, apps: ["com.burbn.instagram"])
+        let result = ProfileBuilder.build(config, installedApps: ["com.burbn.instagram", "com.todoist.ios"])
+        let settingsList = payload(result.profiles[0], "com.apple.notificationsettings")!["NotificationSettings"] as! [[String: Any]]
+        let quiet = settingsList.map { $0["BundleIdentifier"] as! String }
+        #expect(quiet.contains("com.todoist.ios"))
+        #expect(!quiet.contains("com.burbn.instagram"))
+        #expect(!quiet.contains(phone))
+    }
+
+    @Test func expectedProfileIDsMatchWebLevel() {
+        #expect(ProfileBuilder.expectedProfileIDs(for: StasisConfig(name: "t", mode: .keep, apps: [phone], web: Web(level: .off)))
+                == [ProfileBuilder.coreID, ProfileBuilder.webID])
+        #expect(ProfileBuilder.expectedProfileIDs(for: StasisConfig(name: "t", mode: .keep, apps: [phone], web: Web(level: .open)))
+                == [ProfileBuilder.coreID])
+    }
+
     @Test func footnoteOnlyWhenSet() {
         let without = ProfileBuilder.build(StasisConfig(name: "t", mode: .keep, apps: [phone]))
         #expect(payload(without.profiles[0], "com.apple.shareddeviceconfiguration") == nil)
@@ -114,6 +131,25 @@ func ids(_ items: Any?) -> [String] {
             homeScreen: HomeScreen(dock: [phone, "com.apple.news", messages, clock, maps, notes]))
         #expect(layout(config)[0] as? [String] == [phone, messages, clock, maps])
         #expect(!ProfileBuilder.build(config).warnings.isEmpty)
+
+        // Fewer than 5 visible apps in the Dock produces no overflow warning even if unkept apps were listed.
+        let noOverflow = StasisConfig(
+            name: "t", mode: .keep, apps: [phone, messages, clock],
+            homeScreen: HomeScreen(dock: [phone, "com.apple.news", "com.apple.tv", messages, clock]))
+        #expect(ProfileBuilder.build(noOverflow).warnings.isEmpty)
+    }
+
+    @Test func movingAppsUpdatesDockAndPages() {
+        let config = StasisConfig(
+            name: "t", mode: .keep, apps: [phone, messages, clock, maps, notes],
+            homeScreen: HomeScreen(dock: [phone, messages, clock, maps], pages: [[notes]]), web: Web(level: .off))
+        let movedToDock = ProfileBuilder.moving(notes, to: .dock(0), in: config)!
+        #expect(movedToDock.dock == [notes, phone, messages, clock])
+        #expect(movedToDock.pages.first?.first == maps)
+
+        let movedToPage = ProfileBuilder.moving(phone, to: .endOfPage(0), in: config)!
+        #expect(movedToPage.dock == [messages, clock, maps])
+        #expect(movedToPage.pages.first?.last == phone)
     }
 
     @Test func fullPagesSpillOntoTheNext() {
@@ -144,6 +180,12 @@ func ids(_ items: Any?) -> [String] {
         #expect(payload(profile, "com.apple.applicationaccess")?["allowSafari"] as? Bool == false)
         let filter = payload(profile, "com.apple.webcontent-filter")!
         #expect((filter["AllowListBookmarks"] as! [[String: String]]) == [["URL": "https://en.wikipedia.org/", "Title": "en.wikipedia.org"]])
+
+        // Bare domains in hand-edited .stasis files get normalized with https://.
+        let bare = ProfileBuilder.build(StasisConfig(
+            name: "t", mode: .keep, apps: [phone], web: Web(level: .allowedSites, sites: ["example.org"])))
+        let bareFilter = payload(bare.profiles[1], "com.apple.webcontent-filter")!
+        #expect((bareFilter["AllowListBookmarks"] as! [[String: String]]) == [["URL": "https://example.org", "Title": "example.org"]])
     }
 
     @Test func emergencyAccessAddsRemovalCode() {
@@ -270,5 +312,43 @@ func ids(_ items: Any?) -> [String] {
 
     @Test func companionIconsShip() {
         for app in Catalog.companions { #expect(app.icon != nil, "\(app.bundleID)") }
+    }
+
+    @Test func shortNamePreservesHyphenatedBrands() {
+        #expect(Catalog.shortName("Gmail - Email by Google") == "Gmail")
+        #expect(Catalog.shortName("Spotify: Music and Podcasts") == "Spotify")
+        #expect(Catalog.shortName("Apple Music") == "Music")
+        #expect(Catalog.shortName("T-Mobile") == "T-Mobile")
+        #expect(Catalog.shortName("Wi-Fi Analyzer – Speed Test") == "Wi-Fi Analyzer")
+        #expect(Catalog.shortName("E-Trade: Invest & Trade") == "E-Trade")
+    }
+
+    @Test func configDiffAndBundleMatching() {
+        let base = StasisConfig(
+            name: "Essentials", mode: .keep, apps: [phone, messages, clock],
+            web: Web(level: .off), touches: Touches(lockScreenFootnote: nil, quietBadges: true))
+        var sameBundleWithFootnote = base
+        sameBundleWithFootnote.name = "My Phone"
+        sameBundleWithFootnote.touches.lockScreenFootnote = "If found, call 555-0100"
+        #expect(sameBundleWithFootnote.matchesBundle(base))
+
+        var edited = base
+        edited.apps.append(maps)
+        edited.apps.removeAll { $0 == clock }
+        edited.web.level = .allowedSites
+        edited.touches.lockScreenFootnote = "Calm"
+        #expect(!edited.matchesBundle(base))
+        let changes = edited.changes(from: base)
+        #expect(changes.contains("Keep Maps"))
+        #expect(changes.contains("Hide Clock"))
+        #expect(changes.contains("Web: Off → Allowed sites"))
+        #expect(changes.contains("Lock screen line updated"))
+    }
+
+    @Test func appVersionComparison() throws {
+        #expect(try #require(AppVersion("0.2")) < #require(AppVersion("0.2.1")))
+        #expect(try #require(AppVersion("v0.2.0")) == #require(AppVersion("0.2")))
+        #expect(try #require(AppVersion("v1.0.0-beta1")) > #require(AppVersion("0.9.9")))
+        #expect(AppVersion("dev") == nil)
     }
 }

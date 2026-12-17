@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 public struct Device: Sendable, Equatable {
     public struct InstalledProfile: Sendable, Equatable {
@@ -22,15 +23,18 @@ public struct Device: Sendable, Equatable {
     }
 }
 
-public enum CfgutilError: Error, CustomStringConvertible {
+public enum CfgutilError: Error, LocalizedError, CustomStringConvertible, Equatable {
     case notInstalled
     case failed(String)
     case noDevice
+    case multipleDevices(Int)
     case needsIdentity
     /// The phone answered "NotNow": it's locked, and profiles only install while it's unlocked.
     case phoneLocked
     /// Another app, usually Apple Configurator, has the phone open. It clears when that app lets go.
     case deviceBusy
+
+    public var errorDescription: String? { description }
 
     public var description: String {
         switch self {
@@ -38,6 +42,8 @@ public enum CfgutilError: Error, CustomStringConvertible {
             "cfgutil not found. In Apple Configurator, choose Apple Configurator > Install Automation Tools."
         case .failed(let output): output
         case .noDevice: "No iPhone connected. Plug it in, unlock it, and tap Trust if asked."
+        case .multipleDevices(let count):
+            "\(count) Apple devices are connected. Unplug the others so Stasis only touches the right iPhone."
         case .needsIdentity: "No supervision identity."
         case .phoneLocked: "Your iPhone is locked. Unlock it, and keep it unlocked while Stasis works."
         case .deviceBusy: "Another app is using your iPhone. Quit Apple Configurator, then try again."
@@ -48,13 +54,17 @@ public enum CfgutilError: Error, CustomStringConvertible {
 /// Thin wrapper over Apple Configurator's command-line tool.
 public struct Cfgutil: Sendable {
     private static let turn = NSLock()
+    private static let cachedSkipFlags = OSAllocatedUnfairLock<Set<String>?>(initialState: nil)
     public static let defaultExecutable = URL(filePath: "/usr/local/bin/cfgutil")
 
     public var executable = defaultExecutable
     public var identity: Identity?
+    /// Targets one specific device (`-e <ecid>`), avoiding accidents when more than one is plugged in.
+    public var ecid: String?
 
-    public init(identity: Identity? = nil) {
+    public init(identity: Identity? = nil, ecid: String? = nil) {
         self.identity = identity
+        self.ecid = ecid
     }
 
     public static var isInstalled: Bool {
@@ -67,11 +77,24 @@ public struct Cfgutil: Sendable {
             "get", "name", "firmwareVersion", "activationState", "isSupervised", "organizationName",
             "configurationProfiles",
         ])
-        let devices = output["Output"] as? [String: Any]
-        guard let (ecid, info) = devices?.first(where: { $0.key != "Errors" }),
-              let info = info as? [String: Any]
-        else { return nil }
-        let errors = ((devices?["Errors"] as? [String: Any])?[ecid] as? [String: Any]) ?? [:]
+        return try Self.parseDevice(from: output, ecid: ecid)
+    }
+
+    static func parseDevice(from output: [String: Any], ecid targetECID: String? = nil) throws -> Device? {
+        guard let devices = output["Output"] as? [String: Any] else { return nil }
+        let entries = devices.filter { $0.key != "Errors" }
+        let selected: (key: String, value: Any)
+        if let targetECID {
+            guard let value = entries[targetECID] else { return nil }
+            selected = (targetECID, value)
+        } else {
+            if entries.count > 1 { throw CfgutilError.multipleDevices(entries.count) }
+            guard let first = entries.first else { return nil }
+            selected = first
+        }
+        guard let info = selected.value as? [String: Any] else { return nil }
+        let ecid = selected.key
+        let errors = ((devices["Errors"] as? [String: Any])?[ecid] as? [String: Any]) ?? [:]
         let prohibited = errors.values.contains {
             (($0 as? [String: Any])?["Message"] as? String)?.contains("Pairing is prohibited") == true
         }
@@ -96,14 +119,26 @@ public struct Cfgutil: Sendable {
 
     /// ECIDs of attached phones. About a second, versus 3-5 for `device()`, so it's the one to poll.
     public func connectedECIDs() throws -> [String] {
-        (try json(["list"])["Devices"] as? [String]) ?? []
+        (try json(["list"], useECID: false)["Devices"] as? [String]) ?? []
     }
 
     /// Bundle IDs of apps installed from the App Store (built-ins aren't listed).
     public func installedApps() throws -> [String] {
         let output = try json(["get", "installedApps"])
-        guard let info = (output["Output"] as? [String: Any])?.first(where: { $0.key != "Errors" })?.value as? [String: Any]
-        else { return [] }
+        return try Self.parseInstalledApps(from: output, ecid: ecid)
+    }
+
+    static func parseInstalledApps(from output: [String: Any], ecid targetECID: String? = nil) throws -> [String] {
+        guard let devices = output["Output"] as? [String: Any] else { return [] }
+        let entries = devices.filter { $0.key != "Errors" }
+        let rawInfo: Any?
+        if let targetECID {
+            rawInfo = entries[targetECID]
+        } else {
+            if entries.count > 1 { throw CfgutilError.multipleDevices(entries.count) }
+            rawInfo = entries.first?.value
+        }
+        guard let info = rawInfo as? [String: Any] else { return [] }
         return (info["installedApps"] as? [Any] ?? []).compactMap { item in
             if let id = item as? String { return id }
             let dict = item as? [String: Any]
@@ -160,6 +195,40 @@ public struct Cfgutil: Sendable {
         "where-is-this-apple-tv", "zoom",
     ]
 
+    /// Extracts `--skip-<name>` names from `cfgutil help prepare` output so older `cfgutil` versions
+    /// never fail on newer skip keys like `liquid-glass` or `apple-intelligence`.
+    static func parseSupportedSkipFlags(from helpText: String) -> Set<String> {
+        var found: Set<String> = []
+        var index = helpText.startIndex
+        while let range = helpText.range(of: "--skip-", range: index..<helpText.endIndex) {
+            var end = range.upperBound
+            while end < helpText.endIndex, helpText[end].isLetter || helpText[end].isNumber || helpText[end] == "-" {
+                end = helpText.index(after: end)
+            }
+            let name = String(helpText[range.upperBound..<end])
+            if !name.isEmpty, name != "all" { found.insert(name) }
+            index = end
+        }
+        return found
+    }
+
+    func supportedSkipFlags() -> Set<String> {
+        if let cached = Self.cachedSkipFlags.withLock({ $0 }) { return cached }
+        guard let data = try? run(["help", "prepare"], needsIdentity: false, useECID: false, checkStatus: false, mergeErrors: true)
+        else { return [] }
+        let parsed = Self.parseSupportedSkipFlags(from: String(decoding: data, as: UTF8.self))
+        if !parsed.isEmpty { Self.cachedSkipFlags.withLock { $0 = parsed } }
+        return parsed
+    }
+
+    /// Version string reported by `cfgutil --version`, for diagnostics.
+    public func version() -> String? {
+        guard let data = try? run(["--version"], needsIdentity: false, useECID: false, checkStatus: false, mergeErrors: true)
+        else { return nil }
+        let line = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        return line.isEmpty ? nil : line
+    }
+
     /// This Mac's language and region, in the form cfgutil takes ("en", "en_US").
     public static var macLanguage: (language: String, locale: String) {
         let language = Locale.current.language.languageCode?.identifier ?? "en"
@@ -178,7 +247,12 @@ public struct Cfgutil: Sendable {
         ]
         switch screens {
         case .none: args.append("--skip-all")
-        case .essentials: args += Self.skippedForEssentials.map { "--skip-\($0)" }
+        case .essentials:
+            let supported = supportedSkipFlags()
+            let skipKeys = supported.isEmpty
+                ? Self.skippedForEssentials
+                : Self.skippedForEssentials.filter(supported.contains)
+            args += skipKeys.map { "--skip-\($0)" }
         }
         if forbidPairing { args.append("--forbid-pairing") }
         try run(args, needsIdentity: true)
@@ -204,18 +278,31 @@ public struct Cfgutil: Sendable {
     // MARK: Plumbing
 
     /// `cfgutil get` exits non-zero even on success, so trust the JSON, not the exit status.
-    func json(_ arguments: [String]) throws -> [String: Any] {
-        let data = try run(["--format", "JSON"] + arguments, needsIdentity: false, checkStatus: false, mergeErrors: false)
+    func json(_ arguments: [String], useECID: Bool = true) throws -> [String: Any] {
+        let data = try run(
+            ["--format", "JSON"] + arguments, needsIdentity: false, useECID: useECID, checkStatus: false, mergeErrors: false)
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               object["Type"] as? String != "Error"
         else { return [:] }
         return object
     }
 
+    static func classifyError(_ output: String) -> CfgutilError {
+        if output.contains("(NotNow)") { return .phoneLocked }
+        if output.contains("already in use") { return .deviceBusy }
+        let message = output.split(separator: "\n").first { $0.contains("error:") }.map(String.init) ?? output
+        return .failed(message.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
     @discardableResult
-    func run(_ arguments: [String], needsIdentity: Bool, checkStatus: Bool = true, mergeErrors: Bool = true) throws -> Data {
+    func run(
+        _ arguments: [String], needsIdentity: Bool, useECID: Bool = true, checkStatus: Bool = true, mergeErrors: Bool = true
+    ) throws -> Data {
         guard FileManager.default.isExecutableFile(atPath: executable.path) else { throw CfgutilError.notInstalled }
         var args = arguments
+        if useECID, let ecid {
+            args = ["-e", ecid] + args
+        }
         if needsIdentity {
             guard let identity else { throw CfgutilError.needsIdentity }
             args = ["-C", identity.certificate.path, "-K", identity.privateKey.path] + args
@@ -235,11 +322,7 @@ public struct Cfgutil: Sendable {
             return data
         }
         guard process.terminationStatus == 0 || !checkStatus else {
-            let text = String(decoding: data, as: UTF8.self)
-            if text.contains("(NotNow)") { throw CfgutilError.phoneLocked }
-            if text.contains("already in use") { throw CfgutilError.deviceBusy }
-            let message = text.split(separator: "\n").first { $0.contains("error:") }.map(String.init) ?? text
-            throw CfgutilError.failed(message.trimmingCharacters(in: .whitespacesAndNewlines))
+            throw Self.classifyError(String(decoding: data, as: UTF8.self))
         }
         return data
     }

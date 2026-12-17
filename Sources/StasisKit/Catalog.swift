@@ -101,6 +101,15 @@ public enum Catalog {
                   summary: "A Home Screen widget that lists your apps by name.", storeID: nil),
     ]
 
+    /// Companions shown in the picker: all in debug builds, only App Store–released ones in release builds.
+    public static var availableCompanions: [Companion] {
+        #if DEBUG
+        companions
+        #else
+        companions.filter { $0.storeID != nil }
+        #endif
+    }
+
     private static let companionsByID = Dictionary(uniqueKeysWithValues: companions.map { ($0.bundleID, $0) })
 
     public static func companion(_ bundleID: String) -> Companion? { companionsByID[bundleID] }
@@ -119,5 +128,14 @@ public enum Catalog {
 
     public static func name(for bundleID: String) -> String {
         names[bundleID] ?? bundleID
+    }
+
+    /// "Gmail - Email by Google" → "Gmail", preserving hyphenated brand names like "T-Mobile" and "Wi-Fi".
+    public static func shortName(_ name: String) -> String {
+        let separators = [" - ", " – ", " — ", "—", ": ", " : "]
+        let cutIndex = separators.compactMap { name.range(of: $0)?.lowerBound }.min()
+        var short = (cutIndex.map { String(name[..<$0]) } ?? name).trimmingCharacters(in: .whitespaces)
+        if short.hasPrefix("Apple ") { short.removeFirst("Apple ".count) }
+        return short
     }
 }

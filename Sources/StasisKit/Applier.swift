@@ -14,10 +14,18 @@ public struct ApplyResult {
 /// to keep however the user has arranged the phone since.
 public enum Applier {
     public static func apply(_ config: StasisConfig, with cfgutil: Cfgutil, arrange: Bool = true) throws -> ApplyResult {
-        let device = try cfgutil.requireDevice()
+        var device = try cfgutil.requireDevice()
+        var targeted = cfgutil
+        targeted.ecid = device.ecid
+        if device.pairingProhibited {
+            try targeted.pair()
+            device = try targeted.requireDevice()
+        }
         guard device.isSupervised else { throw ApplyError.notSupervised(device.name) }
 
-        let build = ProfileBuilder.build(config)
+        let installedApps = config.mode == .remove && config.touches.quietBadges
+            ? ((try? targeted.installedApps()) ?? []) : []
+        let build = ProfileBuilder.build(config, installedApps: installedApps)
         let folder = FileManager.default.temporaryDirectory.appending(path: "stasis-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -29,14 +37,14 @@ public enum Applier {
 
         let wanted = Set(build.profiles.map(\.identifier))
         let stale = device.stasisProfiles.map(\.identifier).filter { !wanted.contains($0) }
-        try cfgutil.remove(stale)
-        try cfgutil.install(urls)
+        try targeted.remove(stale)
+        try targeted.install(urls)
 
         var arranged = false
         if arrange, let home = build.homeScreen {
             let file = folder.appending(path: "layout.json")
             try home.iconLayoutJSON().write(to: file)
-            try cfgutil.setIconLayout(file)
+            try targeted.setIconLayout(file)
             arranged = true
         }
         return ApplyResult(
@@ -45,14 +53,23 @@ public enum Applier {
 
     /// Removes every Stasis profile, restoring the full phone.
     public static func release(with cfgutil: Cfgutil) throws -> [String] {
-        let ids = try cfgutil.requireDevice().stasisProfiles.map(\.identifier)
-        try cfgutil.remove(ids)
+        var device = try cfgutil.requireDevice()
+        var targeted = cfgutil
+        targeted.ecid = device.ecid
+        if device.pairingProhibited {
+            try targeted.pair()
+            device = try targeted.requireDevice()
+        }
+        let ids = device.stasisProfiles.map(\.identifier)
+        try targeted.remove(ids)
         return ids
     }
 }
 
-public enum ApplyError: Error, CustomStringConvertible {
+public enum ApplyError: Error, LocalizedError, CustomStringConvertible {
     case notSupervised(String)
+
+    public var errorDescription: String? { description }
 
     public var description: String {
         switch self {
