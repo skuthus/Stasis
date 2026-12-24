@@ -35,7 +35,7 @@ Plug the phone in and click **Set Up iPhone…** at the bottom of the window. St
 
 1. **Get ready.** Stasis checks that Apple Configurator's tools are installed (and shows you how if they aren't), and makes your *Stasis key*: the file on this Mac that lets it manage the phone. Set up Stasis on another Mac before? Restore that key instead.
 2. **Connect your iPhone.** Plug it in, unlock it, and tap **Trust** if it asks.
-3. **Save what matters.** Because the phone starts empty after the erase, only data synced to iCloud (or app accounts) comes back automatically:
+3. **Save what matters.** Because the phone starts empty after the erase, only data synced to iCloud (or app accounts) comes back automatically (see the full [data & backup guide](BACKUP.md) for every detail):
    - In **Settings › your name › iCloud › See All**, turn on what you want back (**Photos**, **Messages in iCloud**, **Contacts**, **Notes**, **Health**, **Passwords & Keychain**, **iCloud Drive**) and let uploads finish on Wi-Fi. *(Watch out if you're on the free 5 GB iCloud tier—if Photos or Messages in iCloud are off, copy photos to your Mac first.)*
    - Move any notes or files stored under **On My iPhone** into **iCloud**.
    - Check apps and devices that don't use iCloud Sync: back up **WhatsApp** (*WhatsApp › Settings › Chats › Chat Backup*), back up or transfer **Signal** (no iCloud backup), sync or export **authenticator codes** and work/bank 2FA tokens, transfer any **Apple Wallet transit cards**, and **unpair an Apple Watch** in the Watch app first so it backs up cleanly.

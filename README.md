@@ -16,7 +16,7 @@ Download the latest universal macOS DMG from [GitHub Releases](https://github.co
 - [Apple Configurator](https://apps.apple.com/app/id1037126344) (free from the Mac App Store) with Automation Tools installed (**Apple Configurator › Install Automation Tools…**)
 - Your iPhone and its USB cable
 
-Read the [guide](docs/GUIDE.md) to set up a phone. The plan and test findings are in [docs/PLAN.md](docs/PLAN.md).
+Read the [setup guide](docs/GUIDE.md) and the [data & backup guide](docs/BACKUP.md) before erasing your phone. The plan and test findings are in [docs/PLAN.md](docs/PLAN.md).
 
 ## Build from source
 
