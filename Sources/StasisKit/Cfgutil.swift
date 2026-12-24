@@ -221,9 +221,9 @@ public struct Cfgutil: Sendable {
         return parsed
     }
 
-    /// Version string reported by `cfgutil --version`, for diagnostics.
+    /// Version string reported by `cfgutil version`, for diagnostics.
     public func version() -> String? {
-        guard let data = try? run(["--version"], needsIdentity: false, useECID: false, checkStatus: false, mergeErrors: true)
+        guard let data = try? run(["version"], needsIdentity: false, useECID: false, checkStatus: false, mergeErrors: true)
         else { return nil }
         let line = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         return line.isEmpty ? nil : line
