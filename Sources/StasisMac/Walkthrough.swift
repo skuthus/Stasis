@@ -234,11 +234,12 @@ struct BackupSteps: View {
             "Turn on **Back Up This iPhone** if it’s off.",
             "Tap **Back Up Now** and wait until it finishes. When it’s done, it shows the time of your last backup.",
         ])
-        Callout(.caution, "A few apps keep their data outside the backup. Before you erase, check them: **WhatsApp** has its own (WhatsApp › Settings › Chats › Chat Backup), **authenticator apps** need their sign-in codes synced or exported, and **banking apps** usually ask you to sign in again afterwards.")
+        Callout(.caution, "A few apps keep their data outside the backup. Before you erase, check them: **WhatsApp** has its own (WhatsApp › Settings › Chats › Chat Backup), **Signal** doesn’t back up to iCloud, **authenticator apps** need their sign-in codes synced or exported, and **banking apps** usually ask you to sign in again afterwards.")
         DisclosureGroup("Not enough iCloud space? Back up to this Mac instead") {
             Instructions(place: .mac, steps: [
                 "Open **Finder** and click your iPhone in the sidebar.",
                 "Choose **Back up all of the data on your iPhone to this Mac**.",
+                "Tick **Encrypt local backup** so Health data, saved passwords, and Wi-Fi settings are included.",
                 "Click **Back Up Now** and wait until it finishes.",
                 "When you restore later, choose **From Mac or PC** instead of From iCloud Backup.",
             ])

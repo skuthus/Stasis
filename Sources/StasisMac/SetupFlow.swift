@@ -87,23 +87,25 @@ struct SetupFlow: View {
 
     private var backup: some View {
         Group {
-            Text("Your iPhone is erased in the next step and starts empty. First, make sure what you care about is safe.")
+            Text("Your iPhone is erased in the next step and starts empty. First, make sure what you want on your Stasis phone is synced, and keep a full backup on this Mac in case you ever want to undo Stasis.")
                 .fixedSize(horizontal: false, vertical: true)
             Instructions(place: .iPhone, steps: [
-                "Open **Settings**, tap your name at the top, then tap **iCloud**.",
-                "Check that what you want to keep is turned on, like **Photos**, **Messages in iCloud**, **Contacts**, and **Notes**. These come back by themselves when you sign in again.",
-                "Keep the iPhone on Wi-Fi until Photos and Messages finish uploading.",
+                "Open **Settings**, tap your name at the top, then tap **iCloud** › **See All**.",
+                "Turn on everything you want back on the fresh phone: **Photos**, **Messages in iCloud**, **Contacts**, **Notes**, **Health**, **Passwords & Keychain**, and **iCloud Drive**.",
+                "Move any notes or files stored under **On My iPhone** into **iCloud**, and keep the phone on Wi-Fi until Photos and Messages finish uploading.",
             ])
-            Callout(.caution, "Some apps keep their data only on the phone. Before you erase, back up **WhatsApp** chats (WhatsApp › Settings › Chats › Chat Backup), sync or export your **authenticator app** codes, and make sure you know your sign-ins for apps you’ll keep.")
-            Text("Recommended: keep a copy of your phone as it is").font(.headline).padding(.top, 4)
-            Text("If you ever stop using Stasis, this copy gives you your old phone back exactly. Keep it on this Mac: iCloud keeps only your latest backup, which becomes the new phone’s within a day.")
+            Callout(.caution, "Anything not in iCloud won’t return on the fresh phone—check **Photos** and **Messages** if you’re on the free 5 GB iCloud tier. Also check: **WhatsApp** (*Settings › Chats › Chat Backup*), **Signal** (no iCloud backup—transfer or back up in-app), **authenticator apps & work/bank tokens** (sync or save recovery codes), **Apple Wallet transit cards**, and **unpair an Apple Watch** in the Watch app first so it backs up cleanly.")
+            Text("Recommended: back up your iPhone to this Mac").font(.headline).padding(.top, 4)
+            Text("If you ever undo Stasis and want your old phone back exactly as it was, restore from this backup. Keep it on this Mac—iCloud only keeps your latest backup, which becomes the Stasis phone’s within a day.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Instructions(place: .mac, steps: [
                 "Open **Finder** and click your iPhone in the sidebar.",
                 "Choose **Back up all of the data on your iPhone to this Mac**.",
+                "Tick **Encrypt local backup** and set a password you’ll remember (this includes Health data, saved passwords, and Wi-Fi settings).",
                 "Click **Back Up Now** and wait until it finishes.",
+                "Click **Manage Backups…**, right-click the backup, and choose **Archive** so a later backup can’t overwrite it.",
             ])
-            CheckItem(title: "I’ve saved what matters", detail: "Tick this when you’re ready to erase.", done: $backedUp)
+            CheckItem(title: "I’ve backed up and saved what matters", detail: "Tick this when you’re ready to erase.", done: $backedUp)
         }
     }
 
