@@ -99,4 +99,24 @@ import Testing
         #expect(!flags.contains("all"))
         #expect(!flags.contains("liquid-glass"))
     }
+
+    /// Stands in for cfgutil, which refuses a layout naming an app the phone lacks unless forced.
+    @Test func arrangingAllowsAppsMissingFromThePhone() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "stasis-test-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let tool = folder.appending(path: "cfgutil")
+        let script = """
+        #!/bin/sh
+        case " $* " in
+          *" set-icon-layout --force "*) exit 0 ;;
+          *) echo "cfgutil: error: unknown app: com.apple.camera" >&2; exit 1 ;;
+        esac
+        """
+        #expect(FileManager.default.createFile(
+            atPath: tool.path, contents: Data(script.utf8), attributes: [.posixPermissions: 0o755]))
+        var cfgutil = Cfgutil(identity: Identity.standard, ecid: "0x1")
+        cfgutil.executable = tool
+        try cfgutil.setIconLayout(folder.appending(path: "layout.json"))
+    }
 }

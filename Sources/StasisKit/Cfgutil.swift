@@ -156,8 +156,10 @@ public struct Cfgutil: Sendable {
     }
 
     /// Arranges the home screen without locking it; the user can rearrange freely afterwards.
+    /// `--force` allows apps the phone doesn't have: people can delete built-ins like Camera, and
+    /// without it one missing app makes cfgutil refuse the whole arrangement ("unknown app").
     public func setIconLayout(_ file: URL) throws {
-        try run(["set-icon-layout", file.path], needsIdentity: true)
+        try run(["set-icon-layout", "--force", file.path], needsIdentity: true)
     }
 
     public func remove(_ identifiers: [String]) throws {

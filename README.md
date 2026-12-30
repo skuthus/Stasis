@@ -18,6 +18,10 @@ Download the latest universal macOS DMG from [GitHub Releases](https://github.co
 
 Read the [setup guide](docs/GUIDE.md) and the [data & backup guide](docs/BACKUP.md) before erasing your phone. The plan and test findings are in [docs/PLAN.md](docs/PLAN.md).
 
+## Updating
+
+Quit Stasis, then drag the new **Stasis.app** into **Applications** and choose **Replace**. Use the same Mac and the same macOS user account. **You don't need to erase or set up your iPhone again:** its link to this Mac lives in `~/.stasis`, and your setup in `~/Library/Application Support/Stasis`, both outside the app. Don't delete those folders.
+
 ## Build from source
 
 Needs Xcode 16 or later and Apple Configurator's Automation Tools (`cfgutil`).
